@@ -1,0 +1,23 @@
+# Frontend component (Vite + React + MeshJS 2.0.1) — RotaVault
+# Part of rotavault
+
+_ensure_offchain:
+    @if [ ! -f ../off-chain/dist/index.js ]; then just -f ../off-chain/Justfile build; fi
+
+_install: _ensure_offchain
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+build: _install
+    @npm run --silent build
+
+test:
+    @echo "Frontend type-check/build is verified via 'just -f frontend/Justfile build'."
+
+dev: _install
+    npm run dev
+
+frontend: _install
+    npm run dev
+
+clean:
+    @rm -rf node_modules dist public/deployment.json

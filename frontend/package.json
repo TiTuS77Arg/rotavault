@@ -1,0 +1,30 @@
+{
+  "name": "rotavault-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync-deployment": "node scripts/sync-deployment.mjs",
+    "predev": "npm run sync-deployment",
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "prebuild": "npm run sync-deployment",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 5173"
+  },
+  "dependencies": {
+    "@meshsdk/core": "2.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "rotavault-off-chain": "file:../off-chain"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.14",
+    "vite-plugin-node-polyfills": "^0.22.0",
+    "vite-plugin-top-level-await": "^1.4.4",
+    "vite-plugin-wasm": "^3.4.1"
+  }
+}

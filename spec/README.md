@@ -1,6 +1,6 @@
 # Protocol specification
 
-This folder holds the **specification** of rotavault: what the protocol
+This folder holds the **specification** of **RotaVault**: what the protocol
 does and why it is safe, written as plain text (Markdown) for people to read.
 Nothing in it is executed or built.
 
@@ -9,17 +9,16 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Conventions
 
-- One document per protocol or feature (e.g. `giftcard.md`). Add new ones next
-  to it and list them below.
+- One document per protocol or feature.
 - Each document describes **actors**, **assets**, **validators** (parameters,
   datum, redeemer, and the rules they enforce), **transactions** (inputs,
-  outputs, mint), and the **invariants** the protocol must keep.
-- Keep the spec in step with the code: a pull request that changes a validator
-  updates its spec in the same change.
-- Formal, machine-checked specifications belong to the formal-methods
-  component, not here. This folder is the human-readable source of intent.
+  outputs, reference inputs, withdrawals, mint), and the **invariants** the
+  protocol must keep.
+- Keep the spec in step with the code: any change to a validator updates its
+  spec in the same commit.
 
 ## Documents
 
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+- [`rotavault.md`](rotavault.md): RotaVault non-custodial rotating savings
+  circle (ROSCA) protocol specification, replacing the initial `giftcard`
+  example.

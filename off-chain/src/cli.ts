@@ -1,123 +1,271 @@
-import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
-import { createGiftCardContractFromEnv, loadEnv, topupOnDevnet } from "./node.js";
+import { resolve } from "node:path";
 
-// Runnable entry point for `just dev` / `npm start` and the `create` / `redeem`
-// commands. It submits real transactions when the blueprint is bundled and the
-// required environment variables are present, and degrades to guidance
-// otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
-// runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
-//
-//   npm start                       # status: blueprint + env readiness
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
+import { MeshWallet, outputOf, stringToHex } from "@meshsdk/core";
 
-function printStatus(): void {
-  if (!hasBundledBlueprint()) {
-    console.log("No blueprint bundled.");
-    console.log(
-      "Build the on-chain component first:  just -f ../on-chain/Justfile build",
-    );
+import {
+  bundledBlueprint,
+  deriveScripts,
+  hasBundledBlueprint,
+  RotaVaultContract,
+} from "./contract.js";
+import { paymentCredOf } from "./codec.js";
+import {
+  createProvider,
+  createRotaVaultFromEnv,
+  createWalletFromMnemonic,
+  loadDeploymentParams,
+  loadEnv,
+  loadSavedDeployment,
+  resolveNetwork,
+  topupOnDevnet,
+  waitForTx,
+  writeSavedDeployment,
+} from "./node.js";
+import {
+  DEFAULT_SETTINGS_TOKEN_NAME,
+  DeploymentParams,
+  SavedDeployment,
+} from "./types.js";
+
+const formatAda = (lovelace: bigint) =>
+  `${(Number(lovelace) / 1_000_000).toFixed(2)} ADA`;
+
+async function cmdGenerateWallet() {
+  const brewed = MeshWallet.brew();
+  const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
+  const wallet = new MeshWallet({
+    networkId: 0,
+    key: { type: "mnemonic", words },
+  });
+  await wallet.init();
+  const address = await wallet.getChangeAddress();
+  console.log("Generated fresh testnet (preprod) wallet.");
+  console.log("Store MNEMONIC in off-chain/.env.local (gitignored) — never commit it.\n");
+  console.log(`ADDRESS=${address}`);
+  console.log(`MNEMONIC=${words.join(" ")}`);
+}
+
+async function cmdStatus(deploymentPath: string) {
+  console.log(
+    `Blueprint bundled: ${hasBundledBlueprint() ? `yes (${bundledBlueprint!.validators.length} validators)` : "no (run `just build-on-chain`)"}`,
+  );
+  const envRes = loadEnv(undefined, false);
+  if (!envRes.ok) {
+    console.log(`Environment incomplete — missing: ${envRes.missing.join(", ")}`);
     return;
   }
-
-  const { giftCard, redeem } = getBundledValidators();
-  console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
-  console.log("");
-
-  const env = loadEnv();
-  if (env.ok) {
-    console.log("Environment ready.");
-    console.log("Run a transaction:");
-    console.log("  npx tsx src/cli.ts create <tokenName> <lovelace>");
-    console.log("  npx tsx src/cli.ts redeem <createTxHash>");
-  } else {
-    console.log("To submit transactions, set the following (see .env.example):");
-    for (const key of env.missing) console.log(`  - ${key}`);
+  console.log(`Network: ${envRes.env.network} (provider: ${envRes.env.provider.kind})`);
+  try {
+    const saved = loadSavedDeployment(deploymentPath);
+    console.log(`Deployment file: ${deploymentPath}`);
+    console.log(`  settingsPolicyId:        ${saved.scripts.settingsPolicyId}`);
+    console.log(`  settingsAddress:         ${saved.scripts.settingsAddress}`);
+    console.log(`  circlePolicyId:          ${saved.scripts.circlePolicyId}`);
+    console.log(`  circleAddress:           ${saved.scripts.circleAddress}`);
+    console.log(`  settlementHash:          ${saved.scripts.settlementHash}`);
+    console.log(`  settlementRewardAddress: ${saved.scripts.settlementRewardAddress}`);
+    console.log(`  linearVestingHash:       ${saved.scripts.linearVestingHash}`);
+    console.log(`  linearVestingAddress:    ${saved.scripts.linearVestingAddress}`);
+  } catch {
+    console.log(`No deployment file found yet at ${deploymentPath}. Run: just -f off-chain/Justfile deploy`);
   }
 }
 
-function requireEnv() {
-  if (!hasBundledBlueprint()) {
+async function cmdDeploy(deploymentPath: string) {
+  const envRes = loadEnv(undefined, true);
+  if (!envRes.ok) {
+    console.error(`Missing environment variables: ${envRes.missing.join(", ")}`);
+    process.exit(1);
+  }
+  const { env } = envRes;
+  const provider = createProvider(env.provider);
+  const wallet = await createWalletFromMnemonic(env.mnemonic, env.networkId, provider);
+  const adminAddress = await wallet.getChangeAddress();
+  const treasuryAddress = (process.env.TREASURY_ADDRESS ?? adminAddress).trim();
+  const feeBps = BigInt(process.env.PROTOCOL_FEE_BPS ?? "200");
+  const applyDelayMs = BigInt(process.env.SETTINGS_APPLY_DELAY_MS ?? "300000");
+
+  console.log(`Deploying RotaVault to ${env.network} from ${adminAddress} ...`);
+  await topupOnDevnet(provider, adminAddress, "100");
+  let utxos = await wallet.getUtxos();
+  if (utxos.length === 0) {
     throw new Error(
-      "No blueprint bundled. Build on-chain first: " +
-        "just -f ../on-chain/Justfile build",
+      `Deployer wallet ${adminAddress} has no UTxOs. Fund it from the Cardano preprod faucet first.`,
     );
   }
-  const env = loadEnv();
-  if (!env.ok) {
-    throw new Error(
-      `Missing required configuration: ${env.missing.join(", ")}. ` +
-        "See .env.example.",
+  const seedUtxo =
+    utxos.find((u) => {
+      const ada = u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0";
+      return u.output.amount.length === 1 && BigInt(ada) >= 15_000_000n;
+    }) ?? utxos[0];
+
+  const adminCred = paymentCredOf(adminAddress);
+  const tokenNameHex = stringToHex(DEFAULT_SETTINGS_TOKEN_NAME);
+  const params: DeploymentParams = {
+    settingsSeed: {
+      txHash: seedUtxo.input.txHash,
+      outputIndex: seedUtxo.input.outputIndex,
+    },
+    proposeAuth: adminCred,
+    applyAuth: adminCred,
+    applyDelayMs,
+    settingsTokenNameHex: tokenNameHex,
+  };
+
+  const network = await resolveNetwork(env.provider, env.network, provider);
+  const scripts = deriveScripts(params, env.networkId);
+  const contract = new RotaVaultContract({
+    provider,
+    network,
+    wallet,
+    deployment: params,
+  });
+
+  console.log("1/5 Minting singleton ContractsLibrary Settings NFT ...");
+  const bootstrapTx = await contract.bootstrapSettings(seedUtxo, {
+    treasury: treasuryAddress,
+    feeBps,
+    minMembers: 2n,
+    maxMembers: 12n,
+    minQuota: 2_000_000n,
+    minOutputAda: 2_000_000n,
+  });
+  await bootstrapTx.sign();
+  await bootstrapTx.submit();
+  console.log(`    submitted: ${bootstrapTx.txHash}`);
+  await waitForTx(provider, bootstrapTx.txHash);
+  console.log("    confirmed.");
+
+  console.log("2/5 Registering settlement withdraw-0 stake credential ...");
+  const regTx = await contract.registerSettlementScript();
+  await regTx.sign();
+  await regTx.submit();
+  console.log(`    submitted: ${regTx.txHash}`);
+  await waitForTx(provider, regTx.txHash);
+  console.log("    confirmed.");
+
+  const defaultHolder =
+    env.network === "mainnet"
+      ? adminAddress
+      : "addr_test1vqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqd9tg5t";
+  const refHolder = (process.env.REF_SCRIPT_ADDRESS ?? defaultHolder).trim();
+
+  console.log(`3/5 Publishing CIP-33 reference script: circle → ${refHolder} ...`);
+  const refCircleTx = await contract.publishReferenceScript("circle", refHolder);
+  await refCircleTx.sign();
+  await refCircleTx.submit();
+  await waitForTx(provider, refCircleTx.txHash);
+  const refCircleOut = outputOf(refCircleTx, "ref_circle");
+  console.log(`    confirmed: ${refCircleOut.txHash}#${refCircleOut.outputIndex}`);
+
+  console.log("4/5 Publishing CIP-33 reference script: settlement ...");
+  const refSettlementTx = await contract.publishReferenceScript("settlement", refHolder);
+  await refSettlementTx.sign();
+  await refSettlementTx.submit();
+  await waitForTx(provider, refSettlementTx.txHash);
+  const refSettlementOut = outputOf(refSettlementTx, "ref_settlement");
+  console.log(`    confirmed: ${refSettlementOut.txHash}#${refSettlementOut.outputIndex}`);
+
+  console.log("5/5 Publishing CIP-33 reference script: linear_vesting ...");
+  const refVestingTx = await contract.publishReferenceScript("linearVesting", refHolder);
+  await refVestingTx.sign();
+  await refVestingTx.submit();
+  await waitForTx(provider, refVestingTx.txHash);
+  const refVestingOut = outputOf(refVestingTx, "ref_linearVesting");
+  console.log(`    confirmed: ${refVestingOut.txHash}#${refVestingOut.outputIndex}`);
+
+  const saved: SavedDeployment = {
+    network: env.network,
+    deployedAt: new Date().toISOString(),
+    params: {
+      settingsSeed: params.settingsSeed,
+      proposeAuth: params.proposeAuth,
+      applyAuth: params.applyAuth,
+      applyDelayMs: params.applyDelayMs.toString(),
+      settingsTokenNameHex: params.settingsTokenNameHex,
+      referenceScripts: {
+        circle: { txHash: refCircleOut.txHash, outputIndex: refCircleOut.outputIndex },
+        settlement: {
+          txHash: refSettlementOut.txHash,
+          outputIndex: refSettlementOut.outputIndex,
+        },
+        linearVesting: {
+          txHash: refVestingOut.txHash,
+          outputIndex: refVestingOut.outputIndex,
+        },
+      },
+    },
+    scripts: {
+      linearVestingHash: scripts.linearVestingHash,
+      linearVestingAddress: scripts.linearVestingAddress,
+      settingsPolicyId: scripts.settingsPolicyId,
+      settingsAddress: scripts.settingsAddress,
+      settingsUnit: scripts.settingsUnit,
+      circlePolicyId: scripts.circlePolicyId,
+      circleAddress: scripts.circleAddress,
+      settlementHash: scripts.settlementHash,
+      settlementRewardAddress: scripts.settlementRewardAddress,
+    },
+    txs: {
+      settingsBootstrapTx: bootstrapTx.txHash,
+      settlementRegisterTx: regTx.txHash,
+      refScriptTxs: {
+        circle: refCircleTx.txHash,
+        settlement: refSettlementTx.txHash,
+        linearVesting: refVestingTx.txHash,
+      },
+    },
+  };
+  writeSavedDeployment(deploymentPath, saved);
+  console.log(`\nSaved deployment manifest to ${deploymentPath}`);
+  console.log(JSON.stringify(saved.scripts, null, 2));
+}
+
+async function cmdCircles(deploymentPath: string) {
+  const envRes = loadEnv(undefined, false);
+  if (!envRes.ok) {
+    console.error(`Missing environment variables: ${envRes.missing.join(", ")}`);
+    process.exit(1);
+  }
+  const params = loadDeploymentParams(deploymentPath);
+  const dummyWords =
+    envRes.env.mnemonic.length > 0
+      ? envRes.env.mnemonic
+      : (MeshWallet.brew() as string[]);
+  const { contract } = await createRotaVaultFromEnv(
+    { ...envRes.env, mnemonic: Array.isArray(dummyWords) ? dummyWords : String(dummyWords).split(" ") },
+    params,
+  );
+  const circles = await contract.fetchCircles();
+  console.log(`Found ${circles.length} active circle UTxO(s):`);
+  for (const { datum, utxo } of circles) {
+    console.log(
+      `- ${datum.circleId.slice(0, 16)}… | status=${datum.status.kind} | members=${datum.members.length}/${datum.config.targetMembers} | quota=${formatAda(datum.config.quota)} | bond=${formatAda(datum.config.collateralBond)} | utxo=${utxo.input.txHash.slice(0, 12)}…#${utxo.input.outputIndex}`,
     );
   }
-  return env.env;
 }
 
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const env = requireEnv();
-  const { contract, wallet, provider } = await createGiftCardContractFromEnv({ env });
-
-  // On a local devnet, top the wallet up from the faucet so a fresh wallet has
-  // funds + collateral. Amount is in ADA. No-op (and not needed) on Blockfrost.
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Once it is confirmed on chain, redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
-}
-
-async function redeem(createTxHash: string): Promise<void> {
-  const env = requireEnv();
-  const { contract } = await createGiftCardContractFromEnv({ env });
-
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
-    );
-  }
-
-  const built = await contract.redeemGiftCard(giftCardUtxo);
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-
-  console.log("Gift card redeemed; assets released to your wallet.");
-  console.log(`  tx: ${txHash}`);
-}
-
-async function main(): Promise<void> {
-  const [command, ...args] = process.argv.slice(2);
+async function main() {
+  const [, , command = "status", customPath] = process.argv;
+  const network = (process.env.CARDANO_NETWORK ?? "preprod").trim();
+  const deploymentPath = resolve(customPath ?? `../deployments/${network}.json`);
 
   switch (command) {
-    case undefined:
     case "status":
-      printStatus();
+      await cmdStatus(deploymentPath);
       break;
-    case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
-      }
-      await create(args[0]!, args[1]!);
+    case "generate-wallet":
+      await cmdGenerateWallet();
       break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
-      }
-      await redeem(args[0]!);
+    case "deploy":
+      await cmdDeploy(deploymentPath);
+      break;
+    case "circles":
+      await cmdCircles(deploymentPath);
       break;
     default:
-      throw new Error(`Unknown command "${command}". Use: status | create | redeem`);
+      console.error(`Unknown command "${command}". Expected: status | generate-wallet | deploy | circles`);
+      process.exit(1);
   }
 }
 
