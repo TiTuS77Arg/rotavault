@@ -1,86 +1,144 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BrowserWallet } from "@meshsdk/core";
 import {
-  ADA_ASSET,
-  claimableExitAmounts,
-  computePayoutSplit,
-  DEFAULT_CREATOR_DEPOSIT,
   deploymentParamsFromSaved,
-  isAda,
-  paymentCredOf,
   RotaVaultContract,
   RotaVaultReader,
-  vestedQuantity,
   type CircleOnChain,
   type SavedDeployment,
   type SettingsOnChain,
   type VestingOnChain,
 } from "rotavault-off-chain";
 
+import { CircleCard } from "./components/CircleCard";
+import { CircleDetail } from "./components/CircleDetail";
+import { CreateCircleForm, type CreateCircleDraft } from "./components/CreateCircleForm";
+import { Footer } from "./components/Footer";
+import { Header, type HealthState } from "./components/Header";
+import {
+  ConfirmModal,
+  ContractsModal,
+  ProviderModal,
+  WalletModal,
+  type ConfirmRequest,
+  type WalletOption,
+} from "./components/Modals";
+import { RelativeSyncTime } from "./components/ui";
+import { VestingsView } from "./components/VestingsView";
+import { formatTxError } from "./lib/errors";
+import { COPY, loadInitialLang, saveLang, type Lang } from "./lib/i18n";
 import {
   buildBrowserProvider,
   clearProviderOverride,
   explorerBase,
   formatAda,
-  formatAsset,
-  formatCountdown,
   isProviderConfigured,
+  isTerminalStatus,
   loadInitialProviderSettings,
+  safePaymentCredHash,
   saveProviderSettings,
-  shortHex,
-  type ProviderKind,
   type UiProviderSettings,
 } from "./provider";
 
-type Tab = "circles" | "create" | "vestings" | "contracts";
-type WalletOption = { id: string; name: string; icon?: string };
-type Notice = { kind: "ok" | "err" | "warn"; text: string; txHash?: string };
+type Tab = "circles" | "vestings" | "create";
+type CircleFilter = "all" | "open" | "active" | "mine" | "settling";
+type TxStage = "building" | "signing" | "confirming";
+type ActiveTx = { label: string; stage: TxStage; txHash?: string };
+type Notice = { kind: "ok" | "err" | "warn"; text: string; raw?: string; txHash?: string };
+
+const WALLET_SESSION_KEY = "rotavault_wallet_id_v1";
+
+function readCircleParam(): string | null {
+  try {
+    return new URLSearchParams(window.location.search).get("circle");
+  } catch {
+    return null;
+  }
+}
+
+function writeCircleParam(circleId: string | null) {
+  try {
+    const url = new URL(window.location.href);
+    if (circleId) {
+      url.searchParams.set("circle", circleId);
+    } else {
+      url.searchParams.delete("circle");
+    }
+    if (url.toString() !== window.location.href) {
+      window.history.pushState({ circleId }, "", url);
+    }
+  } catch {
+    // Ignore history API errors in restricted environments.
+  }
+}
 
 export function App() {
+  const [lang, setLang] = useState<Lang>(() => loadInitialLang());
+  const t = COPY[lang];
+
   const [providerCfg, setProviderCfg] = useState<UiProviderSettings>(() =>
     loadInitialProviderSettings(),
   );
   const [providerModalOpen, setProviderModalOpen] = useState(false);
+  const [contractsModalOpen, setContractsModalOpen] = useState(false);
   const [draftProvider, setDraftProvider] = useState<UiProviderSettings>(providerCfg);
+  const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
 
   const [deployment, setDeployment] = useState<SavedDeployment | null>(null);
   const [deploymentLoaded, setDeploymentLoaded] = useState(false);
 
   const [settings, setSettings] = useState<SettingsOnChain | null>(null);
   const [circles, setCircles] = useState<CircleOnChain[]>([]);
-  const [vestings, setVestings] = useState<VestingOnChain[]>([]);
+  const [allVestings, setAllVestings] = useState<VestingOnChain[]>([]);
+  const [initialLoaded, setInitialLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [syncFailed, setSyncFailed] = useState(false);
+  const [syncedAt, setSyncedAt] = useState<number | null>(null);
 
   const [tab, setTab] = useState<Tab>("circles");
-  const [selectedCircleId, setSelectedCircleId] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [filter, setFilter] = useState<CircleFilter>("all");
+  const [selectedCircleId, setSelectedCircleId] = useState<string | null>(() => readCircleParam());
+  const [pendingCircleId, setPendingCircleId] = useState<string | null>(null);
 
   const [wallet, setWallet] = useState<BrowserWallet | null>(null);
   const [walletAddress, setWalletAddress] = useState<string | null>(null);
   const [walletNetId, setWalletNetId] = useState<number | null>(null);
+  const [walletLovelace, setWalletLovelace] = useState<bigint | null>(null);
+  const [hasCollateral, setHasCollateral] = useState<boolean | null>(null);
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [installedWallets, setInstalledWallets] = useState<WalletOption[]>([]);
 
-  const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [activeTx, setActiveTx] = useState<ActiveTx | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const pollTokenRef = useRef(0);
 
-  // Create-circle form state
-  const [mode, setMode] = useState<"community" | "full">("community");
-  const [targetMembers, setTargetMembers] = useState(3);
-  const [quotaAda, setQuotaAda] = useState("50");
-  const [bondMultiplier, setBondMultiplier] = useState(1);
-  const [crossAsset, setCrossAsset] = useState(false);
-  const [potPolicyId, setPotPolicyId] = useState("");
-  const [potAssetNameHex, setPotAssetNameHex] = useState("");
-  const [slashAda, setSlashAda] = useState("50");
-  const [roundMinutes, setRoundMinutes] = useState("10");
-  const [joinMinutes, setJoinMinutes] = useState("60");
-  const [vestingPct, setVestingPct] = useState(30);
-  const [vestingMinutes, setVestingMinutes] = useState("30");
+  const handleLangChange = (next: Lang) => {
+    setLang(next);
+    saveLang(next);
+    document.documentElement.lang = next;
+  };
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
+    const onPop = () => {
+      const id = readCircleParam();
+      setSelectedCircleId(id);
+      if (id) setTab("circles");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const selectCircle = useCallback((id: string | null) => {
+    setSelectedCircleId(id);
+    writeCircleParam(id);
+    if (id) {
+      setTab("circles");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }, []);
 
   useEffect(() => {
@@ -106,6 +164,9 @@ export function App() {
 
   const networkId: 0 | 1 = providerCfg.network === "mainnet" ? 1 : 0;
   const configured = isProviderConfigured(providerCfg);
+  const wrongNetwork = walletNetId !== null && walletNetId !== networkId;
+  const exp = explorerBase(providerCfg.network);
+
   const deploymentParams = useMemo(
     () => (deployment ? deploymentParamsFromSaved(deployment) : null),
     [deployment],
@@ -139,31 +200,124 @@ export function App() {
     }
   }, [provider, wallet, deploymentParams, providerCfg.network]);
 
-  const refresh = useCallback(async () => {
-    if (!reader) return;
-    setLoading(true);
+  const myCredHash = useMemo(() => safePaymentCredHash(walletAddress), [walletAddress]);
+
+  const refreshWalletInfo = useCallback(async (w: BrowserWallet) => {
     try {
-      const [s, cs, vs] = await Promise.all([
-        reader.fetchSettings(),
-        reader.fetchCircles(),
-        reader.fetchVestings(walletAddress ?? undefined),
+      const [lovelaceStr, collateral] = await Promise.all([
+        w.getLovelace().catch(() => null),
+        w.getCollateral().catch(() => null),
       ]);
-      setSettings(s);
-      setCircles(cs);
-      setVestings(vs);
-    } catch (err) {
-      setNotice({
-        kind: "err",
-        text: `Failed to query ${providerCfg.network}: ${err instanceof Error ? err.message : String(err)}`,
-      });
-    } finally {
-      setLoading(false);
+      if (lovelaceStr !== null) setWalletLovelace(BigInt(lovelaceStr));
+      if (collateral !== null) setHasCollateral(collateral.length > 0);
+    } catch {
+      // Wallet extension temporarily locked or unavailable.
     }
-  }, [reader, walletAddress, providerCfg.network]);
+  }, []);
+
+  const refresh = useCallback(
+    async (silent = false) => {
+      if (!reader) return;
+      if (!silent) setLoading(true);
+      try {
+        const [s, cs, vs] = await Promise.all([
+          reader.fetchSettings(),
+          reader.fetchCircles(),
+          reader.fetchVestings(),
+        ]);
+        setSettings(s);
+        setCircles(cs);
+        setAllVestings(vs);
+        setSyncFailed(false);
+        setSyncedAt(Date.now());
+        setInitialLoaded(true);
+        if (wallet) void refreshWalletInfo(wallet);
+        if (pendingCircleId && cs.some((c) => c.datum.circleId === pendingCircleId)) {
+          const found = pendingCircleId;
+          setPendingCircleId(null);
+          selectCircle(found);
+        }
+      } catch (err) {
+        setSyncFailed(true);
+        setInitialLoaded(true);
+        if (!silent) {
+          const friendly = formatTxError("Sync", err, lang);
+          setNotice({ kind: "err", text: friendly.message, raw: friendly.raw });
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [reader, wallet, refreshWalletInfo, pendingCircleId, selectCircle, lang],
+  );
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Gentle 30-second background sync while the browser tab stays visible.
+  useEffect(() => {
+    if (!reader) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden && !activeTx) void refresh(true);
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [reader, activeTx, refresh]);
+
+  const connectWallet = useCallback(
+    async (walletId: string, silent = false) => {
+      try {
+        const enabled = await BrowserWallet.enable(walletId);
+        const [addr, net] = await Promise.all([
+          enabled.getChangeAddress(),
+          enabled.getNetworkId(),
+        ]);
+        setWallet(enabled);
+        setWalletAddress(addr);
+        setWalletNetId(net);
+        setWalletModalOpen(false);
+        if (!silent) setNotice(null);
+        try {
+          sessionStorage.setItem(WALLET_SESSION_KEY, walletId);
+        } catch {
+          // Ignore storage error.
+        }
+        await refreshWalletInfo(enabled);
+      } catch (err) {
+        if (!silent) {
+          const friendly = formatTxError(t.header.connect, err, lang);
+          setNotice({ kind: "err", text: friendly.message, raw: friendly.raw });
+        }
+      }
+    },
+    [refreshWalletInfo, t.header.connect, lang],
+  );
+
+  // Restore last connected CIP-30 wallet for the current browser tab.
+  useEffect(() => {
+    try {
+      const savedId = sessionStorage.getItem(WALLET_SESSION_KEY);
+      if (savedId) void connectWallet(savedId, true);
+    } catch {
+      // Ignore storage error.
+    }
+    // Only attempt once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const disconnectWallet = () => {
+    setWallet(null);
+    setWalletAddress(null);
+    setWalletNetId(null);
+    setWalletLovelace(null);
+    setHasCollateral(null);
+    setNotice(null);
+    try {
+      sessionStorage.removeItem(WALLET_SESSION_KEY);
+    } catch {
+      // Ignore storage error.
+    }
+  };
 
   const openWalletPicker = async () => {
     const raw = await BrowserWallet.getInstalledWallets();
@@ -177,23 +331,31 @@ export function App() {
     setWalletModalOpen(true);
   };
 
-  const connectWallet = async (walletId: string) => {
-    try {
-      const enabled = await BrowserWallet.enable(walletId);
-      const addr = await enabled.getChangeAddress();
-      const net = await enabled.getNetworkId();
-      setWallet(enabled);
-      setWalletAddress(addr);
-      setWalletNetId(net);
-      setWalletModalOpen(false);
-      setNotice(null);
-    } catch (err) {
-      setNotice({
-        kind: "err",
-        text: `Wallet connection failed: ${err instanceof Error ? err.message : String(err)}`,
-      });
-    }
-  };
+  const pollUntilConfirmed = useCallback(
+    async (txHash: string, expectedCircleId?: string): Promise<boolean> => {
+      if (!provider || !reader) return false;
+      const token = ++pollTokenRef.current;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        if (pollTokenRef.current !== token) return false;
+        await new Promise((r) => window.setTimeout(r, 4_000));
+        if (pollTokenRef.current !== token) return false;
+        try {
+          const utxos = await provider.fetchUTxOs(txHash);
+          if (utxos.length > 0) {
+            if (expectedCircleId) {
+              const live = await reader.fetchCircleById(expectedCircleId).catch(() => null);
+              if (!live && attempt < 28) continue;
+            }
+            return true;
+          }
+        } catch {
+          // Transaction not yet indexed on provider.
+        }
+      }
+      return false;
+    },
+    [provider, reader],
+  );
 
   const runTx = async (
     label: string,
@@ -202,43 +364,74 @@ export function App() {
       submit: () => Promise<unknown>;
       txHash: string;
     }>,
-    after?: () => void,
+    after?: { returnToList?: boolean; createdCircleIdRef?: { current: string } },
   ) => {
     if (!contract) {
-      setNotice({ kind: "warn", text: "Connect a CIP-30 preprod wallet first." });
+      void openWalletPicker();
       return;
     }
-    setBusyLabel(label);
+    if (wrongNetwork) {
+      setNotice({ kind: "err", text: t.banners.wrongNetwork(providerCfg.network) });
+      return;
+    }
     setNotice(null);
+    setActiveTx({ label, stage: "building" });
     try {
       const built = await build(contract);
+      setActiveTx({ label, stage: "signing", txHash: built.txHash });
       await built.sign();
+      setActiveTx({ label, stage: "confirming", txHash: built.txHash });
       await built.submit();
-      setNotice({
-        kind: "ok",
-        text: `${label} submitted. It will appear after the next preprod block (~20 s).`,
-        txHash: built.txHash,
-      });
-      after?.();
-      window.setTimeout(() => void refresh(), 22_000);
+
+      const createdId = after?.createdCircleIdRef?.current;
+      if (createdId) {
+        setPendingCircleId(createdId);
+        selectCircle(null);
+        setTab("circles");
+      }
+
+      const confirmed = await pollUntilConfirmed(built.txHash, createdId);
+      setActiveTx(null);
+      if (confirmed) {
+        setPendingCircleId(null);
+        if (after?.returnToList) {
+          selectCircle(null);
+        } else if (createdId) {
+          selectCircle(createdId);
+        }
+        await refresh();
+        setNotice({
+          kind: "ok",
+          text: t.banners.txConfirmed(label),
+          txHash: built.txHash,
+        });
+      } else {
+        setNotice({
+          kind: "warn",
+          text: t.banners.txTimeout(label),
+          txHash: built.txHash,
+        });
+      }
     } catch (err) {
-      setNotice({
-        kind: "err",
-        text: `${label} failed: ${err instanceof Error ? err.message : String(err)}`,
-      });
-    } finally {
-      setBusyLabel(null);
+      setActiveTx(null);
+      const friendly = formatTxError(label, err, lang);
+      setNotice({ kind: "err", text: friendly.message, raw: friendly.raw });
+      if (friendly.shouldRefresh) void refresh();
     }
   };
 
-  const myCredHash = useMemo(() => {
-    if (!walletAddress) return null;
-    try {
-      return paymentCredOf(walletAddress).hash;
-    } catch {
-      return null;
-    }
-  }, [walletAddress]);
+  const handleCreateCircle = async (draft: CreateCircleDraft) => {
+    const idRef = { current: "" };
+    await runTx(
+      t.create.submit,
+      async (c) => {
+        const res = await c.createCircle(draft);
+        idRef.current = res.circleId;
+        return res.built;
+      },
+      { createdCircleIdRef: idRef },
+    );
+  };
 
   const totalTvlLovelace = useMemo(
     () =>
@@ -254,1192 +447,534 @@ export function App() {
     [circles, selectedCircleId],
   );
 
-  // Derived preview for Create Circle form
-  const effectiveMultiplier = mode === "full" ? Math.max(1, targetMembers - 1) : bondMultiplier;
-  const parsedQuota = (() => {
-    const n = Number(quotaAda);
-    if (!Number.isFinite(n) || n <= 0) return 0n;
-    return crossAsset ? BigInt(Math.floor(n)) : BigInt(Math.round(n * 1_000_000));
-  })();
-  const parsedSlash = crossAsset
-    ? BigInt(Math.max(0, Math.round((Number(slashAda) || 0) * 1_000_000)))
-    : parsedQuota;
-  const parsedBond = parsedSlash * BigInt(effectiveMultiplier);
-  const feeBps = settings?.datum.current.feeBps ?? 200n;
-  const minOutputAda = settings?.datum.current.minOutputAda ?? 2_000_000n;
-  const fullPot = parsedQuota * BigInt(targetMembers);
-  const previewSplit = computePayoutSplit(
-    fullPot,
-    feeBps,
-    BigInt(vestingPct * 100),
-    !crossAsset,
-    minOutputAda,
+  const filteredCircles = useMemo(() => {
+    return circles.filter((c) => {
+      const kind = c.datum.status.kind;
+      if (filter === "open") return kind === "Recruiting";
+      if (filter === "active") return kind === "Active";
+      if (filter === "settling") return isTerminalStatus(kind);
+      if (filter === "mine") {
+        if (!myCredHash) return false;
+        return (
+          safePaymentCredHash(c.datum.config.creator) === myCredHash ||
+          c.datum.members.some((m) => safePaymentCredHash(m.address) === myCredHash)
+        );
+      }
+      return true;
+    });
+  }, [circles, filter, myCredHash]);
+
+  const myVestingsCount = useMemo(
+    () =>
+      myCredHash
+        ? allVestings.filter((v) => v.datum.beneficiary.hash === myCredHash).length
+        : allVestings.length,
+    [allVestings, myCredHash],
   );
-  const rawFee = (fullPot * feeBps) / 10_000n;
-  const createValidationError = useMemo(() => {
-    if (!settings) return "Settings reference UTxO not loaded yet.";
-    if (parsedQuota < settings.datum.current.minQuota) return "Quota is below protocol minimum.";
-    if (!crossAsset) {
-      if (parsedQuota < minOutputAda) return `Minimum ADA quota is ${formatAda(minOutputAda)}.`;
-      if (rawFee > 0n && rawFee < minOutputAda) {
-        return `Full pot fee (${formatAda(rawFee)}) must be at least ${formatAda(minOutputAda)} to clear min-UTxO. Increase quota or members.`;
-      }
-      if (vestingPct > 0 && previewSplit.vested < minOutputAda) {
-        return `Vested tranche must be at least ${formatAda(minOutputAda)} when vesting is enabled.`;
-      }
-      if (previewSplit.instant < minOutputAda) {
-        return `Instant payout must be at least ${formatAda(minOutputAda)}.`;
-      }
-    } else {
-      if (!/^[0-9a-fA-F]{56}$/.test(potPolicyId.trim())) {
-        return "Pot asset policy ID must be 56 hex characters.";
-      }
-      if (!/^[0-9a-fA-F]{0,64}$/.test(potAssetNameHex.trim())) {
-        return "Pot asset name must be valid hex (up to 32 bytes).";
-      }
-      if (parsedSlash < minOutputAda) {
-        return `Collateral slash per quota must be at least ${formatAda(minOutputAda)}.`;
-      }
-    }
-    if ((Number(roundMinutes) || 0) <= 0) return "Round duration must be > 0 minutes.";
-    if ((Number(joinMinutes) || 0) <= 2) return "Join deadline must be > 2 minutes from now.";
-    if (vestingPct > 0 && (Number(vestingMinutes) || 0) <= 0) {
-      return "Vesting duration must be > 0 minutes when vesting > 0%.";
-    }
-    return null;
-  }, [
-    settings,
-    parsedQuota,
-    crossAsset,
-    minOutputAda,
-    rawFee,
-    vestingPct,
-    previewSplit,
-    potPolicyId,
-    potAssetNameHex,
-    parsedSlash,
-    roundMinutes,
-    joinMinutes,
-    vestingMinutes,
-  ]);
 
-  const exp = explorerBase(providerCfg.network);
+  const feePctLabel = settings
+    ? (Number(settings.datum.current.feeBps) / 100).toFixed(2)
+    : null;
+  const minOutputAda = settings?.datum.current.minOutputAda ?? 2_000_000n;
+  const health: HealthState = !configured
+    ? "warn"
+    : syncFailed
+      ? "err"
+      : settings
+        ? "ok"
+        : "idle";
+  const showExploreOverview = tab === "circles" && !selectedCircle;
+  const showSkeletons = configured && deploymentLoaded && deployment && !initialLoaded && loading;
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (createValidationError) return;
-    const roundMs = Math.round(Number(roundMinutes) * 60_000);
-    const joinDeadlineMs = Date.now() + Math.round(Number(joinMinutes) * 60_000);
-    const vestingMs = vestingPct > 0 ? Math.round(Number(vestingMinutes) * 60_000) : 0;
-    const potAsset = crossAsset
-      ? {
-          policyId: potPolicyId.trim().toLowerCase(),
-          assetNameHex: potAssetNameHex.trim().toLowerCase(),
-        }
-      : ADA_ASSET;
-    let createdId = "";
-    await runTx(
-      "Create circle",
-      async (c) => {
-        const res = await c.createCircle({
-          targetMembers,
-          potAsset,
-          collateralAsset: ADA_ASSET,
-          quota: parsedQuota,
-          collateralBond: parsedBond,
-          slashPerQuota: parsedSlash,
-          roundDurationMs: roundMs,
-          joinDeadlineMs,
-          vestingBps: vestingPct * 100,
-          vestingDurationMs: vestingMs,
-          creatorDeposit: DEFAULT_CREATOR_DEPOSIT,
-        });
-        createdId = res.circleId;
-        return res.built;
-      },
-      () => {
-        setSelectedCircleId(createdId || null);
-        setTab("circles");
-      },
-    );
-  };
+  const stages: TxStage[] = ["building", "signing", "confirming"];
+  const activeStageIdx = activeTx ? stages.indexOf(activeTx.stage) : -1;
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark">RV</div>
-          <div>
-            <h1>RotaVault</h1>
-            <small>
-              On-chain ROSCA · {providerCfg.network.toUpperCase()} · ContractsLibrary v0.2.0
-            </small>
-          </div>
-        </div>
-        <div className="toolbar">
-          <button
-            className="btn"
-            onClick={() => {
-              setDraftProvider(providerCfg);
-              setProviderModalOpen(true);
-            }}
-          >
-            Provider: {providerCfg.kind} {configured ? "●" : "○"}
-          </button>
-          <button className="btn" onClick={() => void refresh()} disabled={!reader || loading}>
-            {loading ? "Syncing…" : "Refresh"}
-          </button>
-          {walletAddress ? (
-            <button
-              className="btn"
-              onClick={() => {
-                setWallet(null);
-                setWalletAddress(null);
-                setWalletNetId(null);
-              }}
-              title={walletAddress}
-            >
-              {shortHex(walletAddress, 11, 6)} · Disconnect
-            </button>
-          ) : (
-            <button className="btn btn-primary" onClick={() => void openWalletPicker()}>
-              Connect Wallet
-            </button>
-          )}
-        </div>
-      </header>
-
-      <section className="hero">
-        <div>
-          <h2>Rotating savings vaults without trusting a coordinator.</h2>
-          <p>
-            Form a circle of 2–12 members with locked collateral, deterministic payout turns,
-            permissionless default slashing, optional linear vesting on payouts, and zero price
-            oracles. Powered by Cardano Plutus V3 and IOG&apos;s ContractsLibrary.
-          </p>
-        </div>
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setSelectedCircleId(null);
-              setTab("create");
-            }}
-          >
-            + Launch Circle
-          </button>
-        </div>
-      </section>
-
-      <section className="stats">
-        <div className="stat">
-          <div className="stat-label">Live Circles</div>
-          <div className="stat-value">{circles.length}</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">ADA Locked</div>
-          <div className="stat-value">{formatAda(totalTvlLovelace)}</div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Protocol Fee</div>
-          <div className="stat-value">
-            {settings ? `${(Number(settings.datum.current.feeBps) / 100).toFixed(2)}%` : "—"}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Active Vestings</div>
-          <div className="stat-value">{vestings.length}</div>
-        </div>
-      </section>
+      <Header
+        lang={lang}
+        onLangChange={handleLangChange}
+        providerCfg={providerCfg}
+        health={health}
+        loading={loading}
+        canRefresh={Boolean(reader)}
+        walletAddress={walletAddress}
+        walletLovelace={walletLovelace}
+        onGoHome={() => {
+          selectCircle(null);
+          setTab("circles");
+        }}
+        onOpenProvider={() => {
+          setDraftProvider(providerCfg);
+          setProviderModalOpen(true);
+        }}
+        onRefresh={() => void refresh()}
+        onOpenWallet={() => void openWalletPicker()}
+        onDisconnect={disconnectWallet}
+        copy={t}
+      />
 
       {!configured && (
-        <div className="banner warn">
-          <span>
-            No Cardano {providerCfg.network} provider key configured. Set{" "}
-            <code className="mono">VITE_BLOCKFROST_API_KEY</code>,{" "}
-            <code className="mono">VITE_DEMETER_API_KEY</code>, or{" "}
-            <code className="mono">VITE_KOIOS_API_KEY</code> in{" "}
-            <code className="mono">frontend/.env.local</code> (see{" "}
-            <code className="mono">frontend/.env.example</code>) or paste a key for this session.
-          </span>
+        <div className="banner warn" role="status" aria-live="polite">
+          <span>{t.banners.noProvider(providerCfg.network)}</span>
           <button
+            type="button"
             className="btn btn-sm btn-primary"
             onClick={() => {
               setDraftProvider(providerCfg);
               setProviderModalOpen(true);
             }}
           >
-            Configure Key
+            {t.banners.configureKey}
           </button>
         </div>
       )}
 
       {deploymentLoaded && !deployment && (
-        <div className="banner warn">
-          <span>
-            No deployment manifest loaded (<code className="mono">deployments/preprod.json</code>
-            ). Run <code className="mono">just -f off-chain/Justfile deploy</code> first, then
-            restart <code className="mono">just frontend</code>.
-          </span>
+        <div className="banner warn" role="status" aria-live="polite">
+          <span>{t.banners.noDeployment}</span>
         </div>
       )}
 
-      {walletNetId !== null && walletNetId !== networkId && (
-        <div className="banner err">
-          <span>
-            Wallet network mismatch: switch your CIP-30 wallet to{" "}
-            <strong>{providerCfg.network}</strong>.
-          </span>
+      {wrongNetwork && (
+        <div className="banner err" role="alert">
+          <span>{t.banners.wrongNetwork(providerCfg.network)}</span>
         </div>
       )}
 
-      {busyLabel && (
-        <div className="banner">
-          <span>Building and awaiting signature for: <strong>{busyLabel}</strong>…</span>
+      {wallet && !wrongNetwork && hasCollateral === false && (
+        <div className="banner warn" role="status" aria-live="polite">
+          <span>{t.banners.noCollateral}</span>
+        </div>
+      )}
+
+      {wallet &&
+        !wrongNetwork &&
+        providerCfg.network !== "mainnet" &&
+        walletLovelace !== null &&
+        walletLovelace < 10_000_000n && (
+          <div className="banner info" role="status" aria-live="polite">
+            <span>{t.banners.lowBalance}</span>
+            <a
+              className="btn btn-sm"
+              href="https://docs.cardano.org/cardano-testnets/tools/faucet"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t.banners.openFaucet}
+            </a>
+          </div>
+        )}
+
+      {activeTx && (
+        <div className="tx-stepper" role="status" aria-live="polite">
+          <div className="row">
+            <strong>{t.banners.txPendingTitle(activeTx.label)}</strong>
+            {activeTx.txHash && (
+              <a
+                className="mono"
+                style={{ fontSize: 12 }}
+                href={`${exp}/transaction/${activeTx.txHash}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {t.banners.viewTx}
+              </a>
+            )}
+          </div>
+          <ol className="stepper-list">
+            {stages.map((st, idx) => {
+              const cls =
+                idx < activeStageIdx ? "done" : idx === activeStageIdx ? "current" : "";
+              return (
+                <li key={st} className={cls}>
+                  <span className="step-dot" aria-hidden="true">
+                    {idx < activeStageIdx ? "✓" : idx + 1}
+                  </span>
+                  <span>{t.banners.txStages[st]}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+
+      {pendingCircleId && !activeTx && (
+        <div className="banner info" role="status" aria-live="polite">
+          <span>{t.banners.pendingCircle(pendingCircleId.slice(0, 10))}</span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              pollTokenRef.current++;
+              setPendingCircleId(null);
+            }}
+          >
+            {t.banners.cancelWait}
+          </button>
+        </div>
+      )}
+
+      {initialLoaded && selectedCircleId && !selectedCircle && !pendingCircleId && !activeTx && (
+        <div className="banner info" role="status" aria-live="polite">
+          <span>
+            {lang === "es"
+              ? `El círculo #${selectedCircleId.slice(0, 12)} no está entre las bóvedas activas; es posible que ya se haya cerrado y liquidado.`
+              : `Circle #${selectedCircleId.slice(0, 12)} was not found among live vaults—it may have already been settled and closed.`}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => selectCircle(null)}
+          >
+            {t.banners.dismiss}
+          </button>
         </div>
       )}
 
       {notice && (
-        <div className={`banner ${notice.kind}`}>
-          <span>
-            {notice.text}{" "}
-            {notice.txHash && (
-              <a
-                className="mono"
-                href={`${exp}/transaction/${notice.txHash}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {shortHex(notice.txHash, 12, 8)} ↗
-              </a>
+        <div
+          className={`banner ${notice.kind}`}
+          role={notice.kind === "err" ? "alert" : "status"}
+          aria-live={notice.kind === "err" ? "assertive" : "polite"}
+        >
+          <div className="banner-body">
+            <span>
+              {notice.text}{" "}
+              {notice.txHash && (
+                <a
+                  className="mono"
+                  href={`${exp}/transaction/${notice.txHash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t.banners.viewTx}
+                </a>
+              )}
+            </span>
+            {notice.raw && (
+              <details className="err-details">
+                <summary>{t.banners.techDetails}</summary>
+                <pre className="mono">{notice.raw}</pre>
+              </details>
             )}
-          </span>
-          <button className="btn btn-sm" onClick={() => setNotice(null)}>
-            Dismiss
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setNotice(null)}
+          >
+            {t.banners.dismiss}
           </button>
         </div>
       )}
 
-      <nav className="tabs">
-        <button
-          className={`tab ${tab === "circles" ? "active" : ""}`}
-          onClick={() => {
-            setSelectedCircleId(null);
-            setTab("circles");
-          }}
-        >
-          Circles ({circles.length})
-        </button>
-        <button
-          className={`tab ${tab === "create" ? "active" : ""}`}
-          onClick={() => setTab("create")}
-        >
-          Create Circle
-        </button>
-        <button
-          className={`tab ${tab === "vestings" ? "active" : ""}`}
-          onClick={() => setTab("vestings")}
-        >
-          My Vestings ({vestings.length})
-        </button>
-        <button
-          className={`tab ${tab === "contracts" ? "active" : ""}`}
-          onClick={() => setTab("contracts")}
-        >
-          Contracts &amp; Settings
-        </button>
-      </nav>
-
-      {tab === "circles" && !selectedCircle && (
-        circles.length === 0 ? (
-          <div className="empty">
-            {configured && deployment
-              ? "No open circles found on-chain yet. Launch the first one or refresh after confirmation."
-              : "Configure a preprod provider key to inspect live RotaVault circles."}
-          </div>
-        ) : (
-          <div className="grid">
-            {circles.map((c) => {
-              const { datum } = c;
-              const cfg = datum.config;
-              const statusKey = datum.status.kind.toLowerCase();
-              const potLabel = formatAsset(
-                cfg.quota,
-                cfg.potAsset.policyId,
-                cfg.potAsset.assetNameHex,
-              );
-              const bondLabel = formatAsset(
-                cfg.collateralBond,
-                cfg.collateralAsset.policyId,
-                cfg.collateralAsset.assetNameHex,
-              );
-              const deadlineMs =
-                datum.status.kind === "Recruiting"
-                  ? Number(cfg.joinDeadlineMs)
-                  : datum.status.kind === "Active"
-                    ? Number(datum.status.roundDeadlineMs)
-                    : null;
-              return (
-                <article
-                  key={datum.circleId}
-                  className="card card-interactive"
-                  onClick={() => setSelectedCircleId(datum.circleId)}
+      <main className="main-content">
+        {showExploreOverview && (
+          <>
+            <section className="hero">
+              <div>
+                <span className="eyebrow">{t.hero.eyebrow}</span>
+                <h1>{t.hero.title}</h1>
+                <p>{t.hero.subtitle}</p>
+              </div>
+              <div className="hero-cta">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-lg"
+                  onClick={() => {
+                    selectCircle(null);
+                    setTab("create");
+                  }}
                 >
-                  <div className="row">
-                    <span className="mono" style={{ fontSize: 13, fontWeight: 700 }}>
-                      Circle #{datum.circleId.slice(0, 10)}
-                    </span>
-                    <span className={`pill pill-${statusKey}`}>{datum.status.kind}</span>
-                  </div>
-                  <div className="kv-grid">
-                    <div>
-                      <div className="kv-label">Quota / Round</div>
-                      <div className="kv-val">{potLabel}</div>
-                    </div>
-                    <div>
-                      <div className="kv-label">Collateral Bond</div>
-                      <div className="kv-val">{bondLabel}</div>
-                    </div>
-                    <div>
-                      <div className="kv-label">Members</div>
-                      <div className="kv-val">
-                        {datum.members.length} / {cfg.targetMembers.toString()}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="kv-label">
-                        {datum.status.kind === "Active"
-                          ? `Round ${Number(datum.status.round) + 1} Left`
-                          : "Join Window"}
-                      </div>
-                      <div className="kv-val">
-                        {deadlineMs !== null ? formatCountdown(deadlineMs, nowMs) : "Terminal"}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="row">
-                    <span className="pill pill-subtle">
-                      {cfg.vestingBps > 0n
-                        ? `${Number(cfg.vestingBps) / 100}% vested`
-                        : "100% instant"}
-                    </span>
-                    <span className="pill pill-subtle">
-                      {isAda(cfg.potAsset) ? "ADA pool" : "Cross-asset"}
-                    </span>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        )
-      )}
-
-      {tab === "circles" && selectedCircle && (
-        <CircleDetail
-          circle={selectedCircle}
-          myCredHash={myCredHash}
-          nowMs={nowMs}
-          busy={busyLabel !== null}
-          explorer={exp}
-          minOutputAda={minOutputAda}
-          onBack={() => setSelectedCircleId(null)}
-          onAction={runTx}
-        />
-      )}
-
-      {tab === "create" && (
-        <form className="card" style={{ marginTop: 20, maxWidth: 740 }} onSubmit={handleCreate}>
-          <div className="row">
-            <h3 style={{ margin: 0 }}>Create a RotaVault Circle</h3>
-            <div className="toolbar">
-              <button
-                type="button"
-                className={`btn btn-sm ${mode === "community" ? "btn-primary" : ""}`}
-                onClick={() => setMode("community")}
-              >
-                Mode A · Community Bond
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${mode === "full" ? "btn-primary" : ""}`}
-                onClick={() => setMode("full")}
-              >
-                Mode B · Full Trustless
-              </button>
-            </div>
-          </div>
-
-          <div className="form-grid">
-            <div className="field">
-              <label>Members (2–12)</label>
-              <input
-                type="number"
-                min={2}
-                max={12}
-                value={targetMembers}
-                onChange={(e) =>
-                  setTargetMembers(Math.min(12, Math.max(2, Number(e.target.value) || 2)))
-                }
-              />
-            </div>
-
-            <div className="field">
-              <label>{crossAsset ? "Quota per round (base units)" : "Quota per round (ADA)"}</label>
-              <input
-                type="number"
-                min={crossAsset ? 1 : 2}
-                step={crossAsset ? "1" : "1"}
-                value={quotaAda}
-                onChange={(e) => setQuotaAda(e.target.value)}
-              />
-            </div>
-
-            {mode === "community" ? (
-              <div className="field">
-                <label>Collateral multiple (× slash per quota)</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={Math.max(1, targetMembers - 1)}
-                  value={bondMultiplier}
-                  onChange={(e) => setBondMultiplier(Math.max(1, Number(e.target.value) || 1))}
-                />
+                  {t.hero.cta}
+                </button>
               </div>
-            ) : (
-              <div className="field">
-                <label>Collateral multiple (full trustless)</label>
-                <input type="text" disabled value={`${effectiveMultiplier}× (covers all remaining turns)`} />
-              </div>
-            )}
+            </section>
 
-            <div className="field">
-              <label>Round duration (minutes)</label>
-              <input
-                type="number"
-                min={1}
-                value={roundMinutes}
-                onChange={(e) => setRoundMinutes(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label>Join deadline (minutes from now)</label>
-              <input
-                type="number"
-                min={3}
-                value={joinMinutes}
-                onChange={(e) => setJoinMinutes(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label>Vested payout share ({vestingPct}% via ContractsLibrary)</label>
-              <input
-                type="range"
-                min={0}
-                max={80}
-                step={5}
-                value={vestingPct}
-                onChange={(e) => setVestingPct(Number(e.target.value))}
-              />
-            </div>
-
-            {vestingPct > 0 && (
-              <div className="field">
-                <label>Linear vesting duration (minutes)</label>
-                <input
-                  type="number"
-                  min={1}
-                  value={vestingMinutes}
-                  onChange={(e) => setVestingMinutes(e.target.value)}
-                />
-              </div>
-            )}
-
-            <div className="field full">
-              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={crossAsset}
-                  onChange={(e) => setCrossAsset(e.target.checked)}
-                />
-                Cross-asset circle (ADA collateral backing a Cardano native asset pot)
-              </label>
-            </div>
-
-            {crossAsset && (
-              <>
-                <div className="field full">
-                  <label>Pot asset policy ID (56 hex chars)</label>
-                  <input
-                    value={potPolicyId}
-                    onChange={(e) => setPotPolicyId(e.target.value)}
-                    placeholder="e.g. 5555..."
-                  />
-                </div>
-                <div className="field">
-                  <label>Pot asset name (hex)</label>
-                  <input
-                    value={potAssetNameHex}
-                    onChange={(e) => setPotAssetNameHex(e.target.value)}
-                    placeholder="e.g. 745553444d (tUSDM)"
-                  />
-                </div>
-                <div className="field">
-                  <label>Slash per missed quota (ADA collateral)</label>
-                  <input
-                    type="number"
-                    min={2}
-                    value={slashAda}
-                    onChange={(e) => setSlashAda(e.target.value)}
-                  />
-                </div>
-              </>
-            )}
-          </div>
-
-          <div className="card" style={{ background: "var(--surface-2)" }}>
-            <div className="kv-grid">
-              <div>
-                <div className="kv-label">Full Round Pot</div>
-                <div className="kv-val">
-                  {crossAsset ? `${fullPot.toLocaleString()} units` : formatAda(fullPot)}
-                </div>
-              </div>
-              <div>
-                <div className="kv-label">Required Bond / Member</div>
-                <div className="kv-val">{formatAda(parsedBond)}</div>
-              </div>
-              <div>
-                <div className="kv-label">Snapshotted Protocol Fee ({Number(feeBps) / 100}%)</div>
-                <div className="kv-val">
-                  {crossAsset ? `${previewSplit.fee.toLocaleString()} units` : formatAda(previewSplit.fee)}
-                </div>
-              </div>
-              <div>
-                <div className="kv-label">Winner Split (Instant / Vested)</div>
-                <div className="kv-val">
-                  {crossAsset
-                    ? `${previewSplit.instant.toLocaleString()} / ${previewSplit.vested.toLocaleString()}`
-                    : `${formatAda(previewSplit.instant)} / ${formatAda(previewSplit.vested)}`}
-                </div>
-              </div>
-            </div>
-            <small style={{ color: "var(--muted)" }}>
-              Includes a refundable {formatAda(DEFAULT_CREATOR_DEPOSIT)} creator vault deposit
-              returned when the circle NFT is burned.
-            </small>
-          </div>
-
-          {createValidationError && (
-            <div className="banner warn" style={{ marginTop: 0 }}>
-              <span>{createValidationError}</span>
-            </div>
-          )}
-
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={Boolean(createValidationError) || !wallet || busyLabel !== null}
-          >
-            {wallet ? "Mint Circle Thread NFT & Launch" : "Connect Wallet to Launch"}
-          </button>
-        </form>
-      )}
-
-      {tab === "vestings" && (
-        vestings.length === 0 ? (
-          <div className="empty">
-            {walletAddress
-              ? "No ContractsLibrary linear vesting outputs found for your connected wallet."
-              : "Connect a wallet (or view any enterprise vesting outputs) to claim vested prize tranches."}
-          </div>
-        ) : (
-          <div className="grid">
-            {vestings.map((v) => {
-              const asset = v.datum.vesting[0];
-              const start = Number(v.datum.startTimeMs);
-              const end = Number(v.datum.endTimeMs);
-              const vested = asset
-                ? vestedQuantity(asset.total, v.datum.startTimeMs, v.datum.endTimeMs, BigInt(nowMs))
-                : 0n;
-              const pct =
-                asset && asset.total > 0n
-                  ? Math.min(100, Math.round((Number(vested) / Number(asset.total)) * 100))
-                  : 100;
-              const canClaim =
-                walletAddress !== null &&
-                myCredHash === v.datum.beneficiary.hash &&
-                nowMs > start;
-              return (
-                <article
-                  key={`${v.utxo.input.txHash}#${v.utxo.input.outputIndex}`}
-                  className="card"
-                >
-                  <div className="row">
-                    <span className="mono" style={{ fontSize: 13, fontWeight: 700 }}>
-                      Vesting #{v.utxo.input.txHash.slice(0, 10)}
-                    </span>
-                    <span className="pill pill-active">{pct}% vested</span>
-                  </div>
-                  <div className="progress-track">
-                    <div className="progress-fill" style={{ width: `${pct}%` }} />
-                  </div>
-                  {asset && (
-                    <div className="kv-grid">
-                      <div>
-                        <div className="kv-label">Total Schedule</div>
-                        <div className="kv-val">
-                          {formatAsset(asset.total, asset.policyId, asset.assetNameHex)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="kv-label">Vested Now</div>
-                        <div className="kv-val">
-                          {formatAsset(vested, asset.policyId, asset.assetNameHex)}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="kv-label">Fully Unlocks</div>
-                        <div className="kv-val">{formatCountdown(end, nowMs)}</div>
-                      </div>
-                      <div>
-                        <div className="kv-label">UTxO</div>
-                        <div className="kv-val">
-                          <a
-                            href={`${exp}/transaction/${v.utxo.input.txHash}`}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            {v.utxo.input.txHash.slice(0, 8)}… ↗
-                          </a>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  <button
-                    className="btn btn-primary"
-                    disabled={!canClaim || busyLabel !== null}
-                    onClick={() =>
-                      void runTx("Claim vested payout", (c) =>
-                        c.claimVesting(v, Math.max(start + 1_000, nowMs - 10_000)),
-                      )
-                    }
-                  >
-                    {nowMs >= end ? "Claim Full Amount" : "Claim Vested Portion"}
-                  </button>
-                </article>
-              );
-            })}
-          </div>
-        )
-      )}
-
-      {tab === "contracts" && (
-        <div className="card" style={{ marginTop: 20 }}>
-          <h3 style={{ margin: 0 }}>Deployed Validators ({deployment?.network ?? providerCfg.network})</h3>
-          {deployment ? (
-            <>
-              {(
-                [
-                  ["Circle Multivalidator Address", deployment.scripts.circleAddress, "address"],
-                  ["Circle Thread-NFT Policy ID", deployment.scripts.circlePolicyId, "tokenPolicy"],
-                  ["Settings Multivalidator Address", deployment.scripts.settingsAddress, "address"],
-                  ["Settings Singleton Policy ID", deployment.scripts.settingsPolicyId, "tokenPolicy"],
-                  ["Settlement Withdraw-0 Script Hash", deployment.scripts.settlementHash, null],
-                  ["Settlement Reward Address", deployment.scripts.settlementRewardAddress, null],
-                  ["Linear Vesting Address (ContractsLibrary)", deployment.scripts.linearVestingAddress, "address"],
-                  ["Linear Vesting Script Hash", deployment.scripts.linearVestingHash, null],
-                  ["Settings Bootstrap TX", deployment.txs.settingsBootstrapTx, "transaction"],
-                  ["Settlement Registration TX", deployment.txs.settlementRegisterTx, "transaction"],
-                  ...(deployment.txs.refScriptTxs
-                    ? ([
-                        ["CIP-33 Ref Script TX (circle)", deployment.txs.refScriptTxs.circle, "transaction"],
-                        ["CIP-33 Ref Script TX (settlement)", deployment.txs.refScriptTxs.settlement, "transaction"],
-                        ["CIP-33 Ref Script TX (linear_vesting)", deployment.txs.refScriptTxs.linearVesting, "transaction"],
-                      ] as const)
-                    : []),
-                ] as const
-              ).map(([label, value, route]) => (
-                <div key={label} className="field">
-                  <label>{label}</label>
-                  <div className="code-line">
-                    <span>{value}</span>
-                    {route && (
-                      <a href={`${exp}/${route}/${value}`} target="_blank" rel="noreferrer">
-                        Explorer ↗
-                      </a>
-                    )}
+            <section className="steps-strip" aria-label={t.hero.howItWorksAria}>
+              {t.hero.steps.map((s) => (
+                <div key={s.num} className="step-card">
+                  <span className="step-num" aria-hidden="true">
+                    {s.num}
+                  </span>
+                  <div>
+                    <h2>{s.title}</h2>
+                    <p>{s.body}</p>
                   </div>
                 </div>
               ))}
-              {settings && (
-                <div className="kv-grid" style={{ marginTop: 8 }}>
-                  <div>
-                    <div className="kv-label">Treasury</div>
-                    <div className="kv-val">{shortHex(settings.datum.current.treasury, 14, 8)}</div>
-                  </div>
-                  <div>
-                    <div className="kv-label">Active Fee</div>
-                    <div className="kv-val">{settings.datum.current.feeBps.toString()} bps</div>
-                  </div>
-                  <div>
-                    <div className="kv-label">Member Bounds</div>
-                    <div className="kv-val">
-                      {settings.datum.current.minMembers.toString()} –{" "}
-                      {settings.datum.current.maxMembers.toString()}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="kv-label">Min Output ADA</div>
-                    <div className="kv-val">{formatAda(settings.datum.current.minOutputAda)}</div>
-                  </div>
+            </section>
+
+            <section className="stats">
+              <div className="stat">
+                <div className="stat-label">{t.stats.liveCircles}</div>
+                <div className="stat-value tabular">{circles.length}</div>
+              </div>
+              <div className="stat">
+                <div className="stat-label">{t.stats.adaLocked}</div>
+                <div className="stat-value tabular">
+                  {formatAda(totalTvlLovelace, totalTvlLovelace % 1_000_000n === 0n ? 0 : 2)}
                 </div>
-              )}
-            </>
-          ) : (
-            <p style={{ color: "var(--muted)", margin: 0 }}>
-              No deployment manifest synced yet.
-            </p>
-          )}
-        </div>
-      )}
+                <div className="stat-sub">{t.stats.adaLockedSub}</div>
+              </div>
+              <div className="stat">
+                <div className="stat-label">{t.stats.protocolFee}</div>
+                <div className="stat-value tabular">{feePctLabel ? `${feePctLabel}%` : "—"}</div>
+                <div className="stat-sub">{t.stats.protocolFeeSub}</div>
+              </div>
+              <div className="stat">
+                <div className="stat-label">{t.stats.vestings}</div>
+                <div className="stat-value tabular">{allVestings.length}</div>
+                <div className="stat-sub">{t.stats.vestingsSub}</div>
+              </div>
+            </section>
+          </>
+        )}
 
-      {providerModalOpen && (
-        <div className="modal-backdrop" onClick={() => setProviderModalOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: 0 }}>Cardano Provider Settings</h3>
-            <p style={{ margin: 0, fontSize: 13, color: "var(--muted)" }}>
-              Stored in <code className="mono">sessionStorage</code> only for this browser tab.
-            </p>
-            <div className="field">
-              <label>Network</label>
-              <select
-                value={draftProvider.network}
-                onChange={(e) =>
-                  setDraftProvider({
-                    ...draftProvider,
-                    network: e.target.value as UiProviderSettings["network"],
-                  })
-                }
-              >
-                <option value="preprod">preprod</option>
-                <option value="preview">preview</option>
-                <option value="mainnet">mainnet</option>
-              </select>
-            </div>
-            <div className="field">
-              <label>Provider</label>
-              <select
-                value={draftProvider.kind}
-                onChange={(e) =>
-                  setDraftProvider({
-                    ...draftProvider,
-                    kind: e.target.value as ProviderKind,
-                  })
-                }
-              >
-                <option value="blockfrost">Blockfrost</option>
-                <option value="demeter">Demeter (Blockfrost-m1)</option>
-                <option value="koios">Koios</option>
-                <option value="custom">Custom Blockfrost URL / Yaci</option>
-              </select>
-            </div>
-            {draftProvider.kind === "custom" ? (
-              <div className="field">
-                <label>Base URL</label>
-                <input
-                  value={draftProvider.customUrl}
-                  onChange={(e) =>
-                    setDraftProvider({ ...draftProvider, customUrl: e.target.value })
-                  }
-                  placeholder="http://localhost:8080/api/v1/"
-                />
+        <div className="tabs-row">
+          <nav className="tabs" role="tablist" aria-label="RotaVault sections">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "circles"}
+              className={`tab ${tab === "circles" ? "active" : ""}`}
+              onClick={() => {
+                selectCircle(null);
+                setTab("circles");
+              }}
+            >
+              {t.nav.explore}
+              <span className="tab-count tabular">{circles.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "vestings"}
+              className={`tab ${tab === "vestings" ? "active" : ""}`}
+              onClick={() => {
+                selectCircle(null);
+                setTab("vestings");
+              }}
+            >
+              {t.nav.vestings}
+              <span className="tab-count tabular">{myVestingsCount}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === "create"}
+              className={`tab ${tab === "create" ? "active" : ""}`}
+              onClick={() => {
+                selectCircle(null);
+                setTab("create");
+              }}
+            >
+              {t.nav.create}
+            </button>
+          </nav>
+          <RelativeSyncTime syncedAt={syncedAt} loading={loading} copy={t.header} />
+        </div>
+
+        <div role="tabpanel">
+        {tab === "circles" && !selectedCircle && (
+          <>
+            {circles.length > 0 && (
+              <div className="filter-bar" style={{ marginTop: 18 }}>
+                {(
+                  [
+                    ["all", t.filters.all],
+                    ["open", t.filters.open],
+                    ["active", t.filters.active],
+                    ...(myCredHash ? ([["mine", t.filters.mine]] as [CircleFilter, string][]) : []),
+                    ["settling", t.filters.settling],
+                  ] as [CircleFilter, string][]
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`chip ${filter === key ? "active" : ""}`}
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {showSkeletons ? (
+              <div className="grid" aria-busy="true">
+                {[0, 1, 2].map((n) => (
+                  <div key={n} className="card skeleton-card">
+                    <div className="skel skel-lg" />
+                    <div className="skel skel-sm" />
+                    <div className="kv-grid">
+                      <div className="skel skel-md" />
+                      <div className="skel skel-md" />
+                      <div className="skel skel-md" />
+                      <div className="skel skel-md" />
+                    </div>
+                    <div className="skel skel-bar" />
+                  </div>
+                ))}
+              </div>
+            ) : filteredCircles.length === 0 ? (
+              <div className="empty">
+                <h3>{t.filters.emptyTitle}</h3>
+                <p>
+                  {!configured || !deployment
+                    ? t.filters.emptyNoProvider
+                    : circles.length === 0
+                      ? t.filters.emptyAll
+                      : t.filters.emptyFiltered}
+                </p>
+                {configured && deployment && (
+                  <div className="row" style={{ justifyContent: "center" }}>
+                    {circles.length > 0 && filter !== "all" ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setFilter("all")}
+                      >
+                        {t.filters.showAll}
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setTab("create")}
+                    >
+                      {t.filters.emptyCta}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="field">
-                <label>API Key / Token</label>
-                <input
-                  type="password"
-                  value={draftProvider.apiKey}
-                  onChange={(e) =>
-                    setDraftProvider({ ...draftProvider, apiKey: e.target.value })
-                  }
-                  placeholder="preprod..."
-                />
+              <div className="grid">
+                {filteredCircles.map((c) => (
+                  <CircleCard
+                    key={c.datum.circleId}
+                    circle={c}
+                    myCredHash={myCredHash}
+                    lang={lang}
+                    copy={t.card}
+                    onSelect={(id) => selectCircle(id)}
+                  />
+                ))}
               </div>
             )}
-            <div className="row" style={{ justifyContent: "flex-end" }}>
-              <button
-                className="btn"
-                onClick={() => {
-                  const envCfg = clearProviderOverride();
-                  setProviderCfg(envCfg);
-                  setProviderModalOpen(false);
-                }}
-              >
-                Reset to .env
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={() => {
-                  saveProviderSettings(draftProvider);
-                  setProviderCfg(draftProvider);
-                  setProviderModalOpen(false);
-                  setNotice(null);
-                }}
-              >
-                Save &amp; Sync
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {walletModalOpen && (
-        <div className="modal-backdrop" onClick={() => setWalletModalOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: 0 }}>Connect CIP-30 Wallet</h3>
-            {installedWallets.length === 0 ? (
-              <p style={{ margin: 0, fontSize: 13, color: "var(--muted)" }}>
-                No CIP-30 wallet extension detected. Install Lace, Eternl, or Vespr and switch it
-                to <strong>preprod</strong>.
-              </p>
-            ) : (
-              installedWallets.map((w) => (
-                <button
-                  key={w.id}
-                  className="btn row"
-                  onClick={() => void connectWallet(w.id)}
-                >
-                  <span>{w.name}</span>
-                  <span style={{ color: "var(--accent)" }}>Connect →</span>
-                </button>
-              ))
-            )}
-            <button className="btn" onClick={() => setWalletModalOpen(false)}>
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function CircleDetail({
-  circle,
-  myCredHash,
-  nowMs,
-  busy,
-  explorer,
-  minOutputAda,
-  onBack,
-  onAction,
-}: {
-  circle: CircleOnChain;
-  myCredHash: string | null;
-  nowMs: number;
-  busy: boolean;
-  explorer: string;
-  minOutputAda: bigint;
-  onBack: () => void;
-  onAction: (
-    label: string,
-    build: (c: RotaVaultContract) => Promise<{
-      sign: () => Promise<unknown>;
-      submit: () => Promise<unknown>;
-      txHash: string;
-    }>,
-    after?: () => void,
-  ) => Promise<void>;
-}) {
-  const { datum, utxo } = circle;
-  const cfg = datum.config;
-  const totalRounds = Number(cfg.targetMembers);
-  const myIndex = myCredHash
-    ? datum.members.findIndex((m) => paymentCredOf(m.address).hash === myCredHash)
-    : -1;
-  const isCreator = myCredHash !== null && paymentCredOf(cfg.creator).hash === myCredHash;
-  const isTerminal =
-    datum.status.kind === "Completed" ||
-    datum.status.kind === "WindingDown" ||
-    datum.status.kind === "Cancelled";
-  const allCovered =
-    datum.status.kind === "Active" &&
-    datum.members.length === totalRounds &&
-    datum.members.every((m) => m.paidCurrentRound);
-  const roundOverdue =
-    datum.status.kind === "Active" && nowMs > Number(datum.status.roundDeadlineMs);
-  const joinExpired =
-    datum.status.kind === "Recruiting" && nowMs > Number(cfg.joinDeadlineMs);
-  const split = computePayoutSplit(
-    datum.roundPotCollected > 0n ? datum.roundPotCollected : cfg.quota * cfg.targetMembers,
-    cfg.feeBps,
-    cfg.vestingBps,
-    isAda(cfg.potAsset),
-    minOutputAda,
-  );
-
-  return (
-    <section className="card" style={{ marginTop: 20 }}>
-      <div className="row">
-        <button className="btn btn-sm" onClick={onBack}>
-          ← All Circles
-        </button>
-        <div className="toolbar">
-          <a
-            className="mono"
-            style={{ fontSize: 12 }}
-            href={`${explorer}/transaction/${utxo.input.txHash}`}
-            target="_blank"
-            rel="noreferrer"
-          >
-            UTxO {shortHex(utxo.input.txHash, 10, 6)}#{utxo.input.outputIndex} ↗
-          </a>
-          <span className={`pill pill-${datum.status.kind.toLowerCase()}`}>
-            {datum.status.kind}
-          </span>
-        </div>
-      </div>
-
-      <h3 className="mono" style={{ margin: 0 }}>
-        Circle #{datum.circleId.slice(0, 20)}…
-      </h3>
-
-      <div className="rounds">
-        {Array.from({ length: totalRounds }, (_, i) => {
-          const isDone =
-            datum.status.kind === "Completed" ||
-            (datum.status.kind === "Active" && i < Number(datum.status.round));
-          const isCurrent =
-            datum.status.kind === "Active" && i === Number(datum.status.round);
-          return (
-            <span
-              key={i}
-              className={`round-chip ${isDone ? "done" : ""} ${isCurrent ? "current" : ""}`}
-            >
-              Round {i + 1} {isDone ? "✓" : isCurrent ? "●" : ""}
-            </span>
-          );
-        })}
-      </div>
-
-      <div className="stats" style={{ marginTop: 4 }}>
-        <div className="stat">
-          <div className="stat-label">Quota</div>
-          <div className="stat-value">
-            {formatAsset(cfg.quota, cfg.potAsset.policyId, cfg.potAsset.assetNameHex)}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Collateral Bond</div>
-          <div className="stat-value">
-            {formatAsset(
-              cfg.collateralBond,
-              cfg.collateralAsset.policyId,
-              cfg.collateralAsset.assetNameHex,
-            )}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">Pot Collected</div>
-          <div className="stat-value">
-            {formatAsset(
-              datum.roundPotCollected,
-              cfg.potAsset.policyId,
-              cfg.potAsset.assetNameHex,
-            )}
-          </div>
-        </div>
-        <div className="stat">
-          <div className="stat-label">
-            {datum.status.kind === "Recruiting"
-              ? "Join Deadline"
-              : datum.status.kind === "Active"
-                ? "Round Deadline"
-                : "Fee Snapshot"}
-          </div>
-          <div className="stat-value">
-            {datum.status.kind === "Recruiting"
-              ? formatCountdown(Number(cfg.joinDeadlineMs), nowMs)
-              : datum.status.kind === "Active"
-                ? formatCountdown(Number(datum.status.roundDeadlineMs), nowMs)
-                : `${Number(cfg.feeBps) / 100}%`}
-          </div>
-        </div>
-      </div>
-
-      <div className="toolbar">
-        {datum.status.kind === "Recruiting" && myIndex === -1 && !joinExpired && (
-          <button
-            className="btn btn-primary"
-            disabled={busy || !myCredHash}
-            onClick={() => void onAction("Join circle", (c) => c.joinCircle(circle))}
-          >
-            Join &amp; Lock {formatAsset(cfg.collateralBond, cfg.collateralAsset.policyId, cfg.collateralAsset.assetNameHex)}
-          </button>
+          </>
         )}
-        {datum.status.kind === "Recruiting" && myIndex >= 0 && (
-          <button
-            className="btn"
-            disabled={busy}
-            onClick={() => void onAction("Leave circle", (c) => c.leaveCircle(circle, myIndex))}
-          >
-            Leave &amp; Reclaim Bond
-          </button>
+
+        {tab === "circles" && selectedCircle && (
+          <CircleDetail
+            circle={selectedCircle}
+            myCredHash={myCredHash}
+            wrongNetwork={wrongNetwork}
+            network={providerCfg.network}
+            busy={activeTx !== null}
+            explorer={exp}
+            minOutputAda={minOutputAda}
+            lang={lang}
+            copy={t.detail}
+            cardCopy={t.card}
+            onBack={() => selectCircle(null)}
+            onConnectWallet={() => void openWalletPicker()}
+            onOpenContracts={() => setContractsModalOpen(true)}
+            onConfirm={setConfirmReq}
+            onAction={runTx}
+          />
         )}
-        {datum.status.kind === "Recruiting" &&
-          ((datum.members.length === 0 && isCreator) ||
-            (datum.members.length > 0 && joinExpired)) && (
-            <button
-              className="btn btn-danger"
-              disabled={busy}
-              onClick={() => void onAction("Cancel circle", (c) => c.cancelCircle(circle))}
-            >
-              Cancel Circle
-            </button>
-          )}
-        {datum.status.kind === "Active" &&
-          myIndex >= 0 &&
-          !datum.members[myIndex].paidCurrentRound && (
-            <button
-              className="btn btn-primary"
-              disabled={busy}
-              onClick={() =>
-                void onAction("Contribute quota", (c) => c.contribute(circle, myIndex))
-              }
-            >
-              Pay Round {Number(datum.status.round) + 1} Quota
-            </button>
-          )}
-        {allCovered && (
-          <button
-            className="btn btn-primary"
-            disabled={busy || !myCredHash}
-            onClick={() => void onAction("Disburse round", (c) => c.disburseRound(circle))}
-          >
-            Disburse Round (Instant{" "}
-            {formatAsset(split.instant, cfg.potAsset.policyId, cfg.potAsset.assetNameHex)}
-            {split.vested > 0n
-              ? ` + Vested ${formatAsset(split.vested, cfg.potAsset.policyId, cfg.potAsset.assetNameHex)}`
-              : ""}
-            )
-          </button>
+
+        {tab === "create" && (
+          <CreateCircleForm
+            settings={settings}
+            walletConnected={Boolean(wallet)}
+            wrongNetwork={wrongNetwork}
+            network={providerCfg.network}
+            busy={activeTx !== null}
+            lang={lang}
+            copy={t.create}
+            onConnectWallet={() => void openWalletPicker()}
+            onSubmit={handleCreateCircle}
+          />
         )}
-        {isTerminal && myIndex >= 0 && (() => {
-          const amt = claimableExitAmounts(datum.status, cfg.quota, datum.members[myIndex]);
-          return amt.potRefund > 0n || amt.collateralRefund > 0n;
-        })() && (
-          <button
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => void onAction("Claim exit", (c) => c.claimExit(circle, myIndex))}
-          >
-            Claim My Exit Balance
-          </button>
-        )}
-        {isTerminal && (
-          <button
-            className="btn"
-            disabled={busy || !myCredHash}
-            onClick={() =>
-              void onAction("Settle all exits", (c) => c.settleAllExits(circle), onBack)
+
+        {tab === "vestings" && (
+          <VestingsView
+            allVestings={allVestings}
+            myCredHash={myCredHash}
+            wrongNetwork={wrongNetwork}
+            busy={activeTx !== null}
+            explorer={exp}
+            lang={lang}
+            copy={t.vestings}
+            onConnectWallet={() => void openWalletPicker()}
+            onClaim={(v, claimAfterMs, label) =>
+              void runTx(label, (c) => c.claimVesting(v, claimAfterMs))
             }
-          >
-            Settle All Exits &amp; Burn NFT (withdraw-0)
-          </button>
+          />
         )}
-      </div>
+        </div>
+      </main>
 
-      <table>
-        <thead>
-          <tr>
-            <th>Turn</th>
-            <th>Member Address</th>
-            <th>Collateral Left</th>
-            <th>Round Status</th>
-            <th>Defaults</th>
-            <th>Action</th>
-          </tr>
-        </thead>
-        <tbody>
-          {datum.members.length === 0 ? (
-            <tr>
-              <td colSpan={6} style={{ color: "var(--muted)" }}>
-                No members enrolled yet.
-              </td>
-            </tr>
-          ) : (
-            datum.members.map((m, i) => {
-              const isMe = i === myIndex;
-              const isRecipient =
-                datum.status.kind === "Active" && Number(datum.status.round) === i;
-              const canSlash =
-                roundOverdue && !m.paidCurrentRound && m.collateralRemaining >= cfg.slashPerQuota;
-              const canLiquidate =
-                roundOverdue && !m.paidCurrentRound && m.collateralRemaining < cfg.slashPerQuota;
-              return (
-                <tr key={m.address}>
-                  <td className="mono">#{i + 1}</td>
-                  <td className="mono">
-                    {shortHex(m.address, 12, 8)}{" "}
-                    {isMe && <span className="pill pill-active">You</span>}{" "}
-                    {isRecipient && <span className="pill pill-recruiting">Recipient</span>}
-                  </td>
-                  <td className="mono">
-                    {formatAsset(
-                      m.collateralRemaining,
-                      cfg.collateralAsset.policyId,
-                      cfg.collateralAsset.assetNameHex,
-                    )}
-                  </td>
-                  <td>
-                    {m.paidCurrentRound ? (
-                      <span className="pill pill-active">Covered</span>
-                    ) : datum.status.kind === "Active" ? (
-                      <span className={`pill ${roundOverdue ? "pill-windingdown" : "pill-cancelled"}`}>
-                        {roundOverdue ? "Overdue" : "Pending"}
-                      </span>
-                    ) : (
-                      <span className="pill pill-subtle">—</span>
-                    )}
-                  </td>
-                  <td className="mono">{m.defaultsCount.toString()}</td>
-                  <td>
-                    {canSlash && (
-                      <button
-                        className="btn btn-sm btn-warn"
-                        disabled={busy || !myCredHash}
-                        onClick={() =>
-                          void onAction(`Slash member #${i + 1}`, (c) =>
-                            c.slashDefault(circle, i),
-                          )
-                        }
-                      >
-                        Slash Default
-                      </button>
-                    )}
-                    {canLiquidate && (
-                      <button
-                        className="btn btn-sm btn-danger"
-                        disabled={busy || !myCredHash}
-                        onClick={() =>
-                          void onAction(`Liquidate insolvent #${i + 1}`, (c) =>
-                            c.liquidateInsolvent(circle, i),
-                          )
-                        }
-                      >
-                        Liquidate
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })
-          )}
-        </tbody>
-      </table>
-    </section>
+      <Footer
+        network={providerCfg.network}
+        feePctLabel={feePctLabel}
+        onOpenContracts={() => setContractsModalOpen(true)}
+        copy={t.footer}
+      />
+
+      <ProviderModal
+        open={providerModalOpen}
+        draft={draftProvider}
+        onChange={setDraftProvider}
+        onReset={() => {
+          const envCfg = clearProviderOverride();
+          setProviderCfg(envCfg);
+          setProviderModalOpen(false);
+          setNotice(null);
+        }}
+        onSave={() => {
+          saveProviderSettings(draftProvider);
+          setProviderCfg(draftProvider);
+          setProviderModalOpen(false);
+          setNotice(null);
+        }}
+        onClose={() => setProviderModalOpen(false)}
+        copy={t.modals}
+      />
+
+      <WalletModal
+        open={walletModalOpen}
+        network={providerCfg.network}
+        wallets={installedWallets}
+        onSelect={(id) => void connectWallet(id)}
+        onClose={() => setWalletModalOpen(false)}
+        copy={t.modals}
+      />
+
+      <ContractsModal
+        open={contractsModalOpen}
+        network={providerCfg.network}
+        deployment={deployment}
+        settings={settings}
+        explorer={exp}
+        lang={lang}
+        copy={t.modals}
+        copyLabel={t.detail.copy}
+        copiedLabel={t.detail.copied}
+        onClose={() => setContractsModalOpen(false)}
+      />
+
+      <ConfirmModal
+        request={confirmReq}
+        cancelLabel={t.detail.confirm.cancelBtn}
+        proceedLabel={t.detail.confirm.proceedBtn}
+        closeLabel={t.modals.close}
+        onClose={() => setConfirmReq(null)}
+      />
+    </div>
   );
 }

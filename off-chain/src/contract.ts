@@ -1,5 +1,4 @@
 import {
-  applyCborEncoding,
   applyParamsToScript,
   BuiltTx,
   certificate,
@@ -156,14 +155,6 @@ export function deriveScripts(
   }
   const v = getRotaVaultValidators(blueprint);
 
-  const linearVestingScript = applyCborEncoding(v.linearVesting);
-  const linearVestingHash = resolveScriptHash(linearVestingScript, LANGUAGE_VERSION);
-  const linearVestingAddress = serializePlutusScript(
-    { code: linearVestingScript, version: LANGUAGE_VERSION },
-    undefined,
-    networkId,
-  ).address;
-
   const settingsScript = applyParamsToScript(
     v.settings,
     [
@@ -178,6 +169,18 @@ export function deriveScripts(
   const settingsPolicyId = resolveScriptHash(settingsScript, LANGUAGE_VERSION);
   const settingsAddress = serializePlutusScript(
     { code: settingsScript, version: LANGUAGE_VERSION },
+    undefined,
+    networkId,
+  ).address;
+
+  const linearVestingScript = applyParamsToScript(
+    v.linearVesting,
+    [settingsPolicyId],
+    "Mesh",
+  );
+  const linearVestingHash = resolveScriptHash(linearVestingScript, LANGUAGE_VERSION);
+  const linearVestingAddress = serializePlutusScript(
+    { code: linearVestingScript, version: LANGUAGE_VERSION },
     undefined,
     networkId,
   ).address;

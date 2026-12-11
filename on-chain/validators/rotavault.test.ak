@@ -815,6 +815,7 @@ test disburse_round_with_vesting_and_claim() {
       ),
     }
   disburse_ok && linear_vesting.linear_vesting.spend(
+    settings_policy,
     Some(v_datum),
     vesting_types.Claim,
     ref_at(10),

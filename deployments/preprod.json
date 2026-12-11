@@ -1,0 +1,54 @@
+{
+  "network": "preprod",
+  "deployedAt": "2026-12-10T19:17:02.479Z",
+  "params": {
+    "settingsSeed": {
+      "txHash": "5182c15a7d308e096ebe58f7436006e2d42f5b15f90853dc001ed4199c990f52",
+      "outputIndex": 1
+    },
+    "proposeAuth": {
+      "type": "vkey",
+      "hash": "67fb79137381bed38340c66ff04d866bbacf536e7fba09e9cb843459"
+    },
+    "applyAuth": {
+      "type": "vkey",
+      "hash": "67fb79137381bed38340c66ff04d866bbacf536e7fba09e9cb843459"
+    },
+    "applyDelayMs": "300000",
+    "settingsTokenNameHex": "524f54415641554c545f53455454494e4753",
+    "referenceScripts": {
+      "circle": {
+        "txHash": "6095be7e87895a12791181014ff611bd39037a7ea64e8fe065dbee140a3aae75",
+        "outputIndex": 0
+      },
+      "settlement": {
+        "txHash": "bcceeaaf8c7be497dd7bd5949f608ee266176f35ba77c015ccbfd45a616754c8",
+        "outputIndex": 0
+      },
+      "linearVesting": {
+        "txHash": "45af9cdc5263d71326811ee01abc9f30de20678f66bdcf4baab1c8343b1ce4b7",
+        "outputIndex": 0
+      }
+    }
+  },
+  "scripts": {
+    "linearVestingHash": "5f0591bd3dfae9512d33d9d971fa87b35a73010b531982484dffbc63",
+    "linearVestingAddress": "addr_test1wp0styda8hawj5fdx0vaju06s7e45ucppdf3nqjgfhlmccc4a7d44",
+    "settingsPolicyId": "c25c33f7838f8b7ecf5142024d96ed4ba38bfac7d6c17b1da907a23c",
+    "settingsAddress": "addr_test1wrp9cvlhsw8cklk029pqynvka4968zl6cltvz7ca4yr6y0qjxpmks",
+    "settingsUnit": "c25c33f7838f8b7ecf5142024d96ed4ba38bfac7d6c17b1da907a23c524f54415641554c545f53455454494e4753",
+    "circlePolicyId": "a9d059f635b408f09ce11dad06c97f0086c7181b5cb125687dceb1b1",
+    "circleAddress": "addr_test1wz5aqk0kxk6q3uyuuyw66pkf0uqgd3ccrdwtzftg0h8trvgs0zn5t",
+    "settlementHash": "bb3d60798ebad248b487cd092b5573a8f8c65a03c594392b7c85efd0",
+    "settlementRewardAddress": "stake_test17zan6cre36adyj95slxsj264ww5033j6q0zegwft0jz7l5qwmjr84"
+  },
+  "txs": {
+    "settingsBootstrapTx": "fc10b98173789268942193a6dadeac71a3b01f55684e8db1bccd615c0d7606e8",
+    "settlementRegisterTx": "5f91a69babbfe5c8b8a89385b901414de81566e0058fe5a41ff93d34e71051a8",
+    "refScriptTxs": {
+      "circle": "6095be7e87895a12791181014ff611bd39037a7ea64e8fe065dbee140a3aae75",
+      "settlement": "bcceeaaf8c7be497dd7bd5949f608ee266176f35ba77c015ccbfd45a616754c8",
+      "linearVesting": "45af9cdc5263d71326811ee01abc9f30de20678f66bdcf4baab1c8343b1ce4b7"
+    }
+  }
+}

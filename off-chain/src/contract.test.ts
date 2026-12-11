@@ -250,5 +250,18 @@ describe("RotaVault Plutus V3 codec & math", () => {
     ]).size).toBe(4);
     expect(scripts.circleAddress).toMatch(/^addr_test1/);
     expect(scripts.settlementRewardAddress).toMatch(/^stake_test1/);
+
+    const otherScripts = deriveScripts(
+      {
+        settingsSeed: { txHash: "22".repeat(32), outputIndex: 0 },
+        proposeAuth: cred,
+        applyAuth: cred,
+        applyDelayMs: 60_000n,
+        settingsTokenNameHex: stringToHex(DEFAULT_SETTINGS_TOKEN_NAME),
+      },
+      0,
+    );
+    expect(otherScripts.linearVestingHash).not.toBe(scripts.linearVestingHash);
+    expect(otherScripts.linearVestingAddress).not.toBe(scripts.linearVestingAddress);
   });
 });

@@ -22,5 +22,8 @@ deploy: _install
 circles: _install
     npx tsx src/cli.ts circles
 
+seed-demo: _install
+    npx tsx src/cli.ts seed-demo
+
 clean:
     @rm -rf node_modules dist src/blueprint.generated.ts

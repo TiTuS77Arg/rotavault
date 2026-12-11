@@ -1,11 +1,13 @@
 //// Linear vesting spending validator powered directly by ContractsLibrary v0.2.0.
-//// Holds optional vested payout tranches produced during `DisburseRound`.
+//// Parameterised by `settings_policy` so each RotaVault deployment owns a
+//// dedicated vesting script address isolated from unrelated preprod deployments.
 
+use cardano/assets.{PolicyId}
 use cardano/transaction.{OutputReference, Transaction, find_input}
 use contracts_library/vesting/linear.{validate_cancel, validate_claim}
 use contracts_library/vesting/types.{Cancel, Claim, VestingDatum, VestingRedeemer}
 
-validator linear_vesting {
+validator linear_vesting(_settings_policy: PolicyId) {
   spend(
     datum: Option<VestingDatum>,
     redeemer: VestingRedeemer,

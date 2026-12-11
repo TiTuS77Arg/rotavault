@@ -20,13 +20,45 @@ import type { DeploymentParams, SavedDeployment } from "./types.js";
 const NETWORK_IDS = { preview: 0, preprod: 0, mainnet: 1 } as const;
 export type Network = keyof typeof NETWORK_IDS;
 
-const demeterUrl = (network: Network, apiKey: string) =>
-  `https://${apiKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`;
+const defaultDemeterUrl = (network: Network, apiKey: string) =>
+  apiKey.startsWith("http://") || apiKey.startsWith("https://")
+    ? apiKey.replace(/\/+$/, "")
+    : apiKey.startsWith("dmtr_")
+      ? `https://${apiKey}.cardano-${network}.blockfrost-m1.demeter.run/api/v0`
+      : `https://cardano-${network}.blockfrost-m1.dmtr.host`;
+
+type BlockfrostInternals = {
+  _network?: string;
+  _axiosInstance?: {
+    defaults: { headers: { common?: Record<string, string> } & Record<string, unknown> };
+  };
+};
+
+function createDemeterProvider(
+  network: Network,
+  apiKey: string,
+  endpoint?: string,
+): BlockfrostProvider {
+  const cleanKey = apiKey.trim();
+  const cleanEndpoint = endpoint?.trim().replace(/\/+$/, "");
+  const keyIsUrl = cleanKey.startsWith("http://") || cleanKey.startsWith("https://");
+  const baseUrl = cleanEndpoint || defaultDemeterUrl(network, cleanKey);
+  const provider = new BlockfrostProvider(baseUrl);
+  const internals = provider as unknown as BlockfrostInternals;
+  internals._network = network;
+  const usesLegacySubdomain = !cleanEndpoint && cleanKey.startsWith("dmtr_");
+  if (!keyIsUrl && !usesLegacySubdomain && cleanKey && internals._axiosInstance) {
+    internals._axiosInstance.defaults.headers.common ??= {};
+    internals._axiosInstance.defaults.headers.common["dmtr-api-key"] = cleanKey;
+  }
+  return provider;
+}
 
 export type ChainProvider = BlockfrostProvider | KoiosProvider | YaciProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
+  | { kind: "demeter"; network: Network; apiKey: string; endpoint?: string }
   | { kind: "blockfrost"; keyOrUrl: string }
   | { kind: "koios"; network: Network; apiKey: string };
 
@@ -62,7 +94,17 @@ export function resolveProviderFromProcessEnv(
   }
   const demeterKey = (process.env.DEMETER_API_KEY ?? "").trim();
   if (demeterKey) {
-    return { kind: "blockfrost", keyOrUrl: demeterUrl(network, demeterKey) };
+    const endpoint = (
+      process.env.DEMETER_ENDPOINT ??
+      process.env.DEMETER_END_POINT ??
+      ""
+    ).trim();
+    return {
+      kind: "demeter",
+      network,
+      apiKey: demeterKey,
+      endpoint: endpoint || undefined,
+    };
   }
   const koiosKey = (process.env.KOIOS_API_KEY ?? "").trim();
   if (koiosKey) {
@@ -119,6 +161,9 @@ export function createProvider(config: ProviderConfig): ChainProvider {
     return config.adminUrl
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
+  }
+  if (config.kind === "demeter") {
+    return createDemeterProvider(config.network, config.apiKey, config.endpoint);
   }
   if (config.kind === "koios") {
     const koiosNet = config.network === "mainnet" ? "api" : config.network;
@@ -202,11 +247,16 @@ export async function waitForTx(
   txHash: string,
   tries = 90,
   intervalMs = 2_000,
+  addressToSync?: string,
 ): Promise<void> {
   for (let i = 0; i < tries; i++) {
     try {
       const utxos = await provider.fetchUTxOs(txHash);
-      if (utxos.length > 0) return;
+      if (utxos.length > 0) {
+        if (!addressToSync) return;
+        const addrUtxos = await provider.fetchAddressUTxOs(addressToSync);
+        if (addrUtxos.some((u) => u.input.txHash === txHash)) return;
+      }
     } catch {
       // Not indexed yet.
     }

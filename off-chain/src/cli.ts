@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 
-import { MeshWallet, outputOf, stringToHex } from "@meshsdk/core";
+import { MeshWallet, output, outputOf, stringToHex, TxBuilder } from "@meshsdk/core";
 
 import {
   bundledBlueprint,
@@ -22,6 +22,8 @@ import {
   writeSavedDeployment,
 } from "./node.js";
 import {
+  ADA_ASSET,
+  DEFAULT_CREATOR_DEPOSIT,
   DEFAULT_SETTINGS_TOKEN_NAME,
   DeploymentParams,
   SavedDeployment,
@@ -86,6 +88,16 @@ async function cmdDeploy(deploymentPath: string) {
   const applyDelayMs = BigInt(process.env.SETTINGS_APPLY_DELAY_MS ?? "300000");
 
   console.log(`Deploying RotaVault to ${env.network} from ${adminAddress} ...`);
+  try {
+    const tip = await provider.fetchLatestBlock();
+    console.log(`Connected to ${env.provider.kind} (tip slot ${tip.slot}, height ${tip.height}).`);
+  } catch (err) {
+    throw new Error(
+      `Provider authentication/connection failed for ${env.network} (${env.provider.kind}). ` +
+        `Verify your preprod API key in off-chain/.env.local (Demeter keys must be Blockfrost-m1 preprod resource keys starting with blockfrost1... or legacy dmtr_..., with optional DEMETER_ENDPOINT). ` +
+        `Details: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
   await topupOnDevnet(provider, adminAddress, "100");
   let utxos = await wallet.getUtxos();
   if (utxos.length === 0) {
@@ -93,10 +105,27 @@ async function cmdDeploy(deploymentPath: string) {
       `Deployer wallet ${adminAddress} has no UTxOs. Fund it from the Cardano preprod faucet first.`,
     );
   }
+  const network = await resolveNetwork(env.provider, env.network, provider);
+
+  if (utxos.length === 1) {
+    console.log("0/5 Splitting single faucet UTxO to create a dedicated 10 tADA collateral UTxO ...");
+    const splitBuilder = new TxBuilder({ network, provider });
+    const splitTx = await splitBuilder.build(
+      [output({ address: adminAddress, value: { lovelace: 10_000_000n } })],
+      { payer: wallet },
+    );
+    await splitTx.sign();
+    await splitTx.submit();
+    console.log(`    submitted: ${splitTx.txHash}`);
+    await waitForTx(provider, splitTx.txHash, 90, 2_000, adminAddress);
+    console.log("    confirmed.");
+    utxos = await wallet.getUtxos();
+  }
+
   const seedUtxo =
     utxos.find((u) => {
       const ada = u.output.amount.find((a) => a.unit === "lovelace")?.quantity ?? "0";
-      return u.output.amount.length === 1 && BigInt(ada) >= 15_000_000n;
+      return u.output.amount.length === 1 && BigInt(ada) >= 150_000_000n;
     }) ?? utxos[0];
 
   const adminCred = paymentCredOf(adminAddress);
@@ -112,7 +141,6 @@ async function cmdDeploy(deploymentPath: string) {
     settingsTokenNameHex: tokenNameHex,
   };
 
-  const network = await resolveNetwork(env.provider, env.network, provider);
   const scripts = deriveScripts(params, env.networkId);
   const contract = new RotaVaultContract({
     provider,
@@ -133,7 +161,7 @@ async function cmdDeploy(deploymentPath: string) {
   await bootstrapTx.sign();
   await bootstrapTx.submit();
   console.log(`    submitted: ${bootstrapTx.txHash}`);
-  await waitForTx(provider, bootstrapTx.txHash);
+  await waitForTx(provider, bootstrapTx.txHash, 90, 2_000, adminAddress);
   console.log("    confirmed.");
 
   console.log("2/5 Registering settlement withdraw-0 stake credential ...");
@@ -141,7 +169,7 @@ async function cmdDeploy(deploymentPath: string) {
   await regTx.sign();
   await regTx.submit();
   console.log(`    submitted: ${regTx.txHash}`);
-  await waitForTx(provider, regTx.txHash);
+  await waitForTx(provider, regTx.txHash, 90, 2_000, adminAddress);
   console.log("    confirmed.");
 
   const defaultHolder =
@@ -154,7 +182,7 @@ async function cmdDeploy(deploymentPath: string) {
   const refCircleTx = await contract.publishReferenceScript("circle", refHolder);
   await refCircleTx.sign();
   await refCircleTx.submit();
-  await waitForTx(provider, refCircleTx.txHash);
+  await waitForTx(provider, refCircleTx.txHash, 90, 2_000, adminAddress);
   const refCircleOut = outputOf(refCircleTx, "ref_circle");
   console.log(`    confirmed: ${refCircleOut.txHash}#${refCircleOut.outputIndex}`);
 
@@ -162,7 +190,7 @@ async function cmdDeploy(deploymentPath: string) {
   const refSettlementTx = await contract.publishReferenceScript("settlement", refHolder);
   await refSettlementTx.sign();
   await refSettlementTx.submit();
-  await waitForTx(provider, refSettlementTx.txHash);
+  await waitForTx(provider, refSettlementTx.txHash, 90, 2_000, adminAddress);
   const refSettlementOut = outputOf(refSettlementTx, "ref_settlement");
   console.log(`    confirmed: ${refSettlementOut.txHash}#${refSettlementOut.outputIndex}`);
 
@@ -170,7 +198,7 @@ async function cmdDeploy(deploymentPath: string) {
   const refVestingTx = await contract.publishReferenceScript("linearVesting", refHolder);
   await refVestingTx.sign();
   await refVestingTx.submit();
-  await waitForTx(provider, refVestingTx.txHash);
+  await waitForTx(provider, refVestingTx.txHash, 90, 2_000, adminAddress);
   const refVestingOut = outputOf(refVestingTx, "ref_linearVesting");
   console.log(`    confirmed: ${refVestingOut.txHash}#${refVestingOut.outputIndex}`);
 
@@ -245,6 +273,77 @@ async function cmdCircles(deploymentPath: string) {
   }
 }
 
+async function cmdSeedDemo(deploymentPath: string) {
+  const envRes = loadEnv(undefined, true);
+  if (!envRes.ok) {
+    console.error(`Missing environment variables: ${envRes.missing.join(", ")}`);
+    process.exit(1);
+  }
+  const params = loadDeploymentParams(deploymentPath);
+  const { contract, wallet, provider } = await createRotaVaultFromEnv(envRes.env, params);
+  const myAddress = await wallet.getChangeAddress();
+  const sevenDaysMs = 7 * 24 * 60 * 60_000;
+  const joinDeadlineMs = Date.now() + sevenDaysMs;
+
+  const presets = [
+    {
+      label: "Community Bond (Mode A · 3×50 ADA · 1x bond · 30% vesting · 1h rounds)",
+      input: {
+        targetMembers: 3,
+        potAsset: ADA_ASSET,
+        collateralAsset: ADA_ASSET,
+        quota: 50_000_000n,
+        collateralBond: 50_000_000n,
+        slashPerQuota: 50_000_000n,
+        roundDurationMs: 60 * 60_000,
+        joinDeadlineMs,
+        vestingBps: 3000,
+        vestingDurationMs: 60 * 60_000,
+        creatorDeposit: DEFAULT_CREATOR_DEPOSIT,
+      },
+    },
+    {
+      label: "Full Trustless (Mode B · 3×40 ADA · 2x bond · instant payout · 24h rounds)",
+      input: {
+        targetMembers: 3,
+        potAsset: ADA_ASSET,
+        collateralAsset: ADA_ASSET,
+        quota: 40_000_000n,
+        collateralBond: 80_000_000n,
+        slashPerQuota: 40_000_000n,
+        roundDurationMs: 24 * 60 * 60_000,
+        joinDeadlineMs,
+        vestingBps: 0,
+        vestingDurationMs: 0,
+        creatorDeposit: DEFAULT_CREATOR_DEPOSIT,
+      },
+    },
+  ];
+
+  for (const [idx, preset] of presets.entries()) {
+    console.log(`\n[${idx + 1}/${presets.length}] Creating: ${preset.label}`);
+    const created = await contract.createCircle(preset.input);
+    await created.built.sign();
+    await created.built.submit();
+    console.log(`    circleId:  ${created.circleId}`);
+    console.log(`    createTx:  ${created.built.txHash}`);
+    await waitForTx(provider, created.built.txHash, 90, 2_000, myAddress);
+    console.log("    confirmed. Joining as Turn #1 ...");
+
+    const live = await contract.fetchCircleById(created.circleId);
+    if (!live) {
+      throw new Error(`Circle ${created.circleId} not indexed after confirmation.`);
+    }
+    const joined = await contract.joinCircle(live);
+    await joined.sign();
+    await joined.submit();
+    console.log(`    joinTx:    ${joined.txHash}`);
+    await waitForTx(provider, joined.txHash, 90, 2_000, myAddress);
+    console.log("    confirmed (1/3 members).");
+  }
+  console.log("\nDemo circles ready on-chain.");
+}
+
 async function main() {
   const [, , command = "status", customPath] = process.argv;
   const network = (process.env.CARDANO_NETWORK ?? "preprod").trim();
@@ -263,8 +362,11 @@ async function main() {
     case "circles":
       await cmdCircles(deploymentPath);
       break;
+    case "seed-demo":
+      await cmdSeedDemo(deploymentPath);
+      break;
     default:
-      console.error(`Unknown command "${command}". Expected: status | generate-wallet | deploy | circles`);
+      console.error(`Unknown command "${command}". Expected: status | generate-wallet | deploy | circles | seed-demo`);
       process.exit(1);
   }
 }

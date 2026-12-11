@@ -70,8 +70,8 @@ RotaVault imports `input-output-hk/contracts-library-aiken` directly:
 
 ## Validators and Parameter Dependency DAG
 
-1. `linear_vesting` (0 parameters) → `vesting_script_hash`.
-2. `settings(seed_utxo, propose_auth, apply_auth, apply_delay, settings_token_name)` → `settings_policy`.
+1. `settings(seed_utxo, propose_auth, apply_auth, apply_delay, settings_token_name)` → `settings_policy`.
+2. `linear_vesting(settings_policy)` → `vesting_script_hash`.
 3. `circle(settings_policy, settings_token_name)` → `circle_policy`.
 4. `settlement(circle_policy, settings_policy, settings_token_name)` → `settlement_script_hash`.
 5. Launch `settings` UTxO containing `ProtocolSettings` referencing
@@ -80,6 +80,9 @@ RotaVault imports `input-output-hk/contracts-library-aiken` directly:
 No circular script hashes exist.
 
 ### 1. `linear_vesting` (spend)
+
+Parameter:
+- `_settings_policy: PolicyId` (domains the script hash per RotaVault deployment so each instance holds its own isolated vesting address).
 
 Thin wrapper forwarding `Claim` to `linear.validate_claim` and `Cancel` to
 `linear.validate_cancel`. When RotaVault creates a vesting output during
