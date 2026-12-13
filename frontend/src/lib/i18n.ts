@@ -77,6 +77,8 @@ const en = {
     configureKey: "Configure Key",
     noDeployment:
       "No deployment manifest found (deployments/preprod.json). Run `just -f off-chain/Justfile deploy` and restart `just frontend`.",
+    settingsUnreachable: (kind: string) =>
+      `Connected to ${kind}, but the on-chain Settings UTxO could not be read (the key may be invalid or the provider may block browser CORS). Try Demeter Blockfrost-m1 or Blockfrost.`,
     wrongNetwork: (net: string) =>
       `Your wallet is on a different network. Switch your CIP-30 wallet to ${net} before signing transactions.`,
     noCollateral:
@@ -495,6 +497,8 @@ const es: typeof en = {
     configureKey: "Configurar key",
     noDeployment:
       "No se encontró el manifiesto de despliegue (deployments/preprod.json). Ejecutá `just -f off-chain/Justfile deploy` y reiniciá `just frontend`.",
+    settingsUnreachable: (kind) =>
+      `Conectado a ${kind}, pero no se pudo leer el UTxO de Settings on-chain (la key puede ser inválida o el proveedor bloquea CORS desde el navegador). Probá con Demeter Blockfrost-m1 o Blockfrost.`,
     wrongNetwork: (net) =>
       `Tu wallet está en otra red. Cambiá tu wallet CIP-30 a ${net} antes de firmar transacciones.`,
     noCollateral:

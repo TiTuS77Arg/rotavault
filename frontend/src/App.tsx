@@ -543,6 +543,22 @@ export function App() {
         </div>
       )}
 
+      {configured && deploymentLoaded && deployment && initialLoaded && !loading && !settings && !syncFailed && (
+        <div className="banner warn" role="status" aria-live="polite">
+          <span>{t.banners.settingsUnreachable(providerCfg.kind)}</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setDraftProvider(providerCfg);
+              setProviderModalOpen(true);
+            }}
+          >
+            {t.banners.configureKey}
+          </button>
+        </div>
+      )}
+
       {wrongNetwork && (
         <div className="banner err" role="alert">
           <span>{t.banners.wrongNetwork(providerCfg.network)}</span>

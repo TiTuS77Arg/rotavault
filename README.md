@@ -82,7 +82,7 @@ Deployed on **10 December 2026** (manifest stored in [`deployments/preprod.json`
 
 ### Live Demo State & Preprod Verification Proof
 
-- **Hosted Preprod App (GitHub Pages):** https://titus77arg.github.io/rotavault/ *(loads live `preprod` state immediately via Koios public tier, or switch to your own Demeter, Koios, or Blockfrost key via the top-bar `Preprod` chip)*.
+- **Hosted Preprod App (GitHub Pages):** https://titus77arg.github.io/rotavault/ *(connects to live `preprod` via Demeter Blockfrost-m1; you can also switch to your own Demeter, Blockfrost, or Koios key at runtime via the top-bar `Preprod` chip)*.
 - **Three live showcase circles on `preprod`** (two open for joining + one active mid-cycle circle with a live 7-day `linear_vesting` stream):
 
 | Circle | State & Terms | Circle ID | Key Preprod TXs |
@@ -135,7 +135,7 @@ Set `CARDANO_INIT_REQUIRE_DEVNET=1` to fail instead of skipping if `yaci-devkit`
 
 ### Run the Frontend Against Preprod (One Command)
 
-1. *(Optional — public Koios `preprod` works out of the box)* Copy `frontend/.env.example` to `frontend/.env.local` and supply **one** Cardano `preprod` provider key (`VITE_DEMETER_API_KEY` with optional `VITE_DEMETER_ENDPOINT`, `VITE_KOIOS_API_KEY`, or `VITE_BLOCKFROST_API_KEY`):
+1. Copy `frontend/.env.example` to `frontend/.env.local` and supply **one** Cardano `preprod` provider key (`VITE_DEMETER_API_KEY` with optional `VITE_DEMETER_ENDPOINT`, `VITE_BLOCKFROST_API_KEY`, or `VITE_KOIOS_API_KEY`):
 
    ```bash
    cp frontend/.env.example frontend/.env.local

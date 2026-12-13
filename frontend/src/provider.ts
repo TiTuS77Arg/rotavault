@@ -52,8 +52,7 @@ export function readEnvProviderSettings(): UiProviderSettings {
   if (bf) {
     return { network, kind: "blockfrost", apiKey: bf, customUrl: "" };
   }
-  // Fall back to Koios public tier (no API key required) so hosted preprod demos load immediately.
-  return { network, kind: "koios", apiKey: "", customUrl: "" };
+  return { network, kind: "demeter", apiKey: "", customUrl: "" };
 }
 
 export function loadInitialProviderSettings(): UiProviderSettings {
@@ -84,7 +83,6 @@ export function clearProviderOverride(): UiProviderSettings {
 }
 
 export function isProviderConfigured(cfg: UiProviderSettings): boolean {
-  if (cfg.kind === "koios") return true;
   return cfg.kind === "custom"
     ? cfg.customUrl.trim().length > 0
     : cfg.apiKey.trim().length > 0;
