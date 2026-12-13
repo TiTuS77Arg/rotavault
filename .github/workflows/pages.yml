@@ -18,8 +18,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Checkout (SHA-256 repository)
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" "https://github.com/${GITHUB_REPOSITORY}.git" .
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -28,11 +29,12 @@ jobs:
 
       - name: Install Aiken v1.1.24
         run: |
-          mkdir -p "$HOME/.local/bin"
-          curl -fsSL https://github.com/aiken-lang/aiken/releases/download/v1.1.24/aiken-v1.1.24-x86_64-unknown-linux-musl.tar.gz \
-            | tar -xz -C /tmp
-          find /tmp -maxdepth 3 -name aiken -type f -exec cp {} "$HOME/.local/bin/aiken" \;
+          mkdir -p "$HOME/.local/bin" /tmp/aiken
+          curl -fsSL https://github.com/aiken-lang/aiken/releases/download/v1.1.24/aiken-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C /tmp/aiken
+          find /tmp/aiken -maxdepth 3 -name aiken -type f -exec cp {} "$HOME/.local/bin/aiken" \;
           chmod +x "$HOME/.local/bin/aiken"
+          "$HOME/.local/bin/aiken" --version
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Build Plutus V3 blueprint

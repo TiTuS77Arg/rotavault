@@ -7,7 +7,7 @@ Non-custodial rotating savings circles (**ROSCA** — *tanda*, *pasanaku*,
 
 ## Team
 
-- **TiTuS77Arg** — Solo developer (GitHub: [TiTuS77Arg](https://github.com/TiTuS77Arg))
+- **Rodrigo Iturbide** — Solo developer (GitHub: [TiTuS77Arg](https://github.com/TiTuS77Arg))
 
 ## Overview
 
