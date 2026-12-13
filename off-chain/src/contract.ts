@@ -313,19 +313,29 @@ export class RotaVaultReader {
     };
   }
 
-  async fetchVestings(beneficiaryAddress?: string): Promise<VestingOnChain[]> {
+  async fetchVestings(
+    beneficiaryAddress?: string,
+    extraAddresses: string[] = [],
+  ): Promise<VestingOnChain[]> {
     const targetCred = beneficiaryAddress ? paymentCredOf(beneficiaryAddress) : null;
     const addressesToQuery = new Set<string>([this.scripts.linearVestingAddress]);
-    if (beneficiaryAddress) {
-      const d = deserializeAddress(beneficiaryAddress);
-      if (d.stakeCredentialHash) {
-        addressesToQuery.add(
-          serializePlutusScript(
-            { code: this.scripts.linearVestingScript, version: LANGUAGE_VERSION },
-            d.stakeCredentialHash,
-            this.networkId,
-          ).address,
-        );
+    const candidates = beneficiaryAddress
+      ? [beneficiaryAddress, ...extraAddresses]
+      : extraAddresses;
+    for (const candidate of candidates) {
+      try {
+        const d = deserializeAddress(candidate);
+        if (d.stakeCredentialHash) {
+          addressesToQuery.add(
+            serializePlutusScript(
+              { code: this.scripts.linearVestingScript, version: LANGUAGE_VERSION },
+              d.stakeCredentialHash,
+              this.networkId,
+            ).address,
+          );
+        }
+      } catch {
+        // Ignore non-standard addresses.
       }
     }
     const seen = new Set<string>();

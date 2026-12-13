@@ -1,0 +1,67 @@
+{
+  "network": "preprod",
+  "verifiedAt": "2026-12-13T14:57:08.536Z",
+  "summary": {
+    "liveCirclesOnPreprod": 3,
+    "liveVestingsOnDedicatedAddress": 1,
+    "transitionsVerifiedOnPreprod": [
+      "Settings Mint (ContractsLibrary)",
+      "Settlement Withdraw-0 Stake Registration (ContractsLibrary)",
+      "CIP-33 Reference Scripts (circle, settlement, linear_vesting)",
+      "CreateCircle + Thread NFT Mint",
+      "Join (Recruiting -> Active)",
+      "Contribute",
+      "Permissionless SlashDefault (overdue default)",
+      "DisburseRound (withdraw-0: 2% fee + instant + dedicated linear_vesting)",
+      "LiquidateInsolvent (Active -> WindingDown)",
+      "SettleAllExits (Completed & WindingDown, withdraw-0 + NFT burn)",
+      "CancelCircle (empty circle + creator deposit return + NFT burn)"
+    ],
+    "liveAttacksRejectedOnPreprod": 2
+  },
+  "insolvencyWindDownProof": {
+    "circleIdPrefix": "a3ec18a21d83",
+    "permissionlessSlashTx": "c77a89917b1199278d4e617036e6dc5749accea572637c9c6a1fb4554ab05c82",
+    "permissionlessDisburseTx": "ca19a2b0a5164b799cd939edf418ca9455201477688532691858e5f87ce819dc",
+    "liquidateInsolventTx": "1ca7cdb5cb6f82241e97776ad4cd49b6d57a23230b7f2d4af2e0fb17f7969d52",
+    "windingDownSettleAndBurnTx": "2aab0d47f7f7b3cdad54c35482e89cce25f73319a45dfddf7be64d97a6e7e0ae"
+  },
+  "slashAndCompleteProof": {
+    "circleIdPrefix": "924e648d2b05",
+    "createTx": "aa37b405d70c717d3158faed6df075e23d9c7fa0173809d9252040c16f93f057",
+    "joinAliceTx": "8f02b06b05d89138f63ebf4597e3d32eaf702cbba03fedc5e94ec2dd0aee419d",
+    "joinBobActivateTx": "0419683348ae98b3f489f21be6ab175452b116887d00fc013075cd85fa14adb4",
+    "round0ContributeAliceTx": "f40226e81fdddc3af198c5ba7ade9a125214f6c34fbe8f8189e935c7aaf6416c",
+    "round0SlashBobTx": "1acb35806b9d2452f99190aeaf49d71d826f82d02d7b0790b16f37dbb432b797",
+    "round0DisburseWithdraw0Tx": "0068eecf92474ef41721062b30e37f6b1c29271b0825739272c6c54f2ca49935",
+    "round1ContributeAliceTx": "446ed55d1495b25f788bd993a58dafda934c08073d07e6bbf175855a69c9ca46",
+    "round1ContributeBobTx": "8e2b956fb84bd9afb70f607491703b9a1ae8aadade34badd77680c2d057d3156",
+    "round1DisburseCompleteTx": "82a45e8d115b75e846ee778c31b09091acec8c4bea1d8fdfa0f4f9b5c1ec02eb",
+    "settleAllExitsBurnNftTx": "f2e8e50ce97fbb34dc06f00b2490d600f8398d9b486b8b4065b793e6fd523e38"
+  },
+  "cancelEmptyProof": {
+    "circleId": "7b0937f70dc7a5e519ca32f21c6f63f27dc132cd358972751b60af3eed8ac92b",
+    "createTx": "de7c50ad94e5fcf73f35fdf81e86b4fe39355edf83f50e9971016da488f26002",
+    "cancelAndBurnTx": "37a41b72eba87280b50112728deb702cd21e7415d904b3714313505147b068f7"
+  },
+  "liveActiveShowcase": {
+    "circleId": "6624b3c00ec68b0239c6f1438b223caad25dd85603007a7ddffd9190a83aa928",
+    "createTx": "2bdb0d8c5d76eda2b862cd24ee2c4397de6fb855b0632e199eeeb04718b7b0e0",
+    "joinAliceTx": "968bc10358c125c7e57818f04643a5aefbd63f21306db013b0c515b64be933c3",
+    "joinBobActivateTx": "8bfe2c9ee64021bdcc65d1851195f804faa32ac44fbee1861bff37dbdd9f4e08",
+    "round0ContributeAliceTx": "244a17e48ac781aae0d640e9b248d6deb5b25bf2aedb9e81bbb6540c11c7d68c",
+    "round0ContributeBobTx": "feed3c334034970cc47245f4c63f3898910017c6f206f39629c9ac28626049fb",
+    "round0DisburseAndLiveVestingTx": "56929f80adc1733f6d700718012d6027e095da8c0c1df5ded90f8a1a1d45dc07",
+    "round1ContributeAliceTx": "c5054b9ba2ddcf0176f7512ac87eb5e4a24f39a5062e6f5d5a38bcb1af32edd3"
+  },
+  "liveAttacksRejected": [
+    {
+      "name": "premature_slash_default",
+      "reason": "Plutus V3 Spend[0] rejected SlashDefault before round deadline"
+    },
+    {
+      "name": "unauthorized_double_contribute",
+      "reason": "Plutus V3 Spend[1] rejected unauthorized duplicate Contribute"
+    }
+  ]
+}

@@ -143,7 +143,7 @@ export function App() {
 
   useEffect(() => {
     let active = true;
-    fetch("/deployment.json")
+    fetch(`${import.meta.env.BASE_URL}deployment.json`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data: SavedDeployment | null) => {
         if (active) {
@@ -220,11 +220,15 @@ export function App() {
       if (!reader) return;
       if (!silent) setLoading(true);
       try {
-        const [s, cs, vs] = await Promise.all([
+        const [s, cs] = await Promise.all([
           reader.fetchSettings(),
           reader.fetchCircles(),
-          reader.fetchVestings(),
         ]);
+        const stakeHints = [
+          ...(walletAddress ? [walletAddress] : []),
+          ...cs.flatMap((c) => c.datum.members.map((m) => m.address)),
+        ];
+        const vs = await reader.fetchVestings(undefined, stakeHints);
         setSettings(s);
         setCircles(cs);
         setAllVestings(vs);
@@ -345,6 +349,9 @@ export function App() {
             if (expectedCircleId) {
               const live = await reader.fetchCircleById(expectedCircleId).catch(() => null);
               if (!live && attempt < 28) continue;
+            } else {
+              // Give hosted address-UTxO indexes a short beat to catch up with tx indexing.
+              await new Promise((r) => window.setTimeout(r, 2_000));
             }
             return true;
           }

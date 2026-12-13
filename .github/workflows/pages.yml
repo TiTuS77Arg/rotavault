@@ -1,0 +1,74 @@
+name: Deploy Preprod Frontend to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Aiken v1.1.24
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -fsSL https://github.com/aiken-lang/aiken/releases/download/v1.1.24/aiken-v1.1.24-x86_64-unknown-linux-musl.tar.gz \
+            | tar -xz -C /tmp
+          find /tmp -maxdepth 3 -name aiken -type f -exec cp {} "$HOME/.local/bin/aiken" \;
+          chmod +x "$HOME/.local/bin/aiken"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build Plutus V3 blueprint
+        run: |
+          cd on-chain
+          aiken build
+          mkdir -p ../blueprint
+          cp plutus.json ../blueprint/plutus.json
+
+      - name: Build off-chain bindings
+        run: |
+          cd off-chain
+          npm install --no-fund --no-audit
+          npm run build
+
+      - name: Build preprod frontend
+        run: |
+          cd frontend
+          npm install --no-fund --no-audit
+          npm run build
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

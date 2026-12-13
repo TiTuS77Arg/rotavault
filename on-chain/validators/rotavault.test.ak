@@ -1765,6 +1765,766 @@ test attack_reject_final_claim_exit_without_creator_deposit() fail {
   )
 }
 
+test attack_reject_unauthorized_join_without_signature() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Recruiting,
+      members: [],
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let out_datum =
+    CircleDatum {
+      ..in_datum,
+      members: [
+        MemberState {
+          address: base_addr(alice_pkh, alice_stake),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: False,
+          defaults_count: 0,
+        },
+      ],
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [circle_output(out_datum)],
+      // Bob signs instead of Alice.
+      extra_signatories: [bob_pkh],
+      validity_range: mk_range(Some(100_000), Some(200_000)),
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    Join { member: base_addr(alice_pkh, alice_stake), out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_unauthorized_leave_by_other_member() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let alice =
+    MemberState {
+      address: base_addr(alice_pkh, alice_stake),
+      collateral_remaining: cfg.collateral_bond,
+      paid_current_round: False,
+      defaults_count: 0,
+    }
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Recruiting,
+      members: [alice],
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let out_datum = CircleDatum { ..in_datum, members: [] }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [
+        circle_output(out_datum),
+        tag_output(
+          base_addr(alice_pkh, alice_stake),
+          from_lovelace(cfg.collateral_bond),
+          payout_tag_data(cid, 0, LeaveRefund),
+        ),
+      ],
+      // Bob attempts to force Alice out.
+      extra_signatories: [bob_pkh],
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    Leave { member_index: 0, out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_premature_cancel_with_members() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Recruiting,
+      members: [
+        MemberState {
+          address: base_addr(alice_pkh, alice_stake),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: False,
+          defaults_count: 0,
+        },
+      ],
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let out_datum = CircleDatum { ..in_datum, status: Cancelled }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [circle_output(out_datum)],
+      extra_signatories: [creator_pkh],
+      // Lower bound is still before join_deadline_ms (1_000_000).
+      validity_range: mk_range(Some(500_000), Some(600_000)),
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    CancelCircle { out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_cancel_empty_by_non_creator() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Recruiting,
+      members: [],
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [
+        tag_output(
+          vk_addr(creator_pkh),
+          from_lovelace(cfg.creator_deposit),
+          payout_tag_data(cid, 0, CreatorDepositReturn),
+        ),
+      ],
+      mint: from_asset(circle_policy, cid, -1),
+      // Non-creator tries to cancel before deadline.
+      extra_signatories: [bob_pkh],
+      validity_range: mk_range(Some(200_000), Some(300_000)),
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    CancelCircle { out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_double_contribute_same_round() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Active { round: 0, round_deadline_ms: 1_500_000 },
+      members: three_members(True, cfg.collateral_bond),
+      round_pot_collected: 150_000_000,
+      round_slashed_collateral: 0,
+    }
+  let out_datum =
+    CircleDatum { ..in_datum, round_pot_collected: 200_000_000 }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [circle_output(out_datum)],
+      extra_signatories: [alice_pkh],
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    Contribute { member_index: 0, out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_underpaid_contribute_value() {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Active { round: 0, round_deadline_ms: 1_500_000 },
+      members: three_members(False, cfg.collateral_bond),
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let out_datum =
+    CircleDatum {
+      ..in_datum,
+      members: [
+        MemberState {
+          address: base_addr(alice_pkh, alice_stake),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: True,
+          defaults_count: 0,
+        },
+        MemberState {
+          address: vk_addr(bob_pkh),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: False,
+          defaults_count: 0,
+        },
+        MemberState {
+          address: vk_addr(carol_pkh),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: False,
+          defaults_count: 0,
+        },
+      ],
+      round_pot_collected: cfg.quota,
+    }
+  // Continuing vault omits Alice's 50 ADA quota while marking her paid.
+  let underfunded_out =
+    Output {
+      address: circle_addr(),
+      value: expected_vault_value(circle_policy, in_datum),
+      datum: InlineDatum(out_datum),
+      reference_script: None,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [underfunded_out],
+      extra_signatories: [alice_pkh],
+    }
+  !circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    Contribute { member_index: 0, out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_slash_already_paid_member() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Active { round: 0, round_deadline_ms: 1_500_000 },
+      members: three_members(True, cfg.collateral_bond),
+      round_pot_collected: 150_000_000,
+      round_slashed_collateral: 0,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [circle_output(in_datum)],
+      validity_range: mk_range(Some(1_600_000), Some(1_700_000)),
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    SlashDefault { member_index: 0, out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_liquidate_solvent_member() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Active { round: 0, round_deadline_ms: 1_500_000 },
+      members: three_members(False, cfg.collateral_bond),
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [circle_output(CircleDatum { ..in_datum, status: WindingDown { failed_round: 0 } })],
+      validity_range: mk_range(Some(1_600_000), Some(1_700_000)),
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    LiquidateInsolvent { member_index: 0, out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_disburse_before_all_members_covered() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Active { round: 0, round_deadline_ms: 1_500_000 },
+      members: [
+        MemberState {
+          address: base_addr(alice_pkh, alice_stake),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: True,
+          defaults_count: 0,
+        },
+        MemberState {
+          address: vk_addr(bob_pkh),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: True,
+          defaults_count: 0,
+        },
+        MemberState {
+          address: vk_addr(carol_pkh),
+          collateral_remaining: cfg.collateral_bond,
+          paid_current_round: False,
+          defaults_count: 0,
+        },
+      ],
+      round_pot_collected: 100_000_000,
+      round_slashed_collateral: 0,
+    }
+  let out_datum =
+    CircleDatum {
+      ..in_datum,
+      status: Active { round: 1, round_deadline_ms: 1_800_000 },
+      members: three_members(False, cfg.collateral_bond),
+      round_pot_collected: 0,
+    }
+  let rdmr = DisburseRound { out_ix: 0 }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      reference_inputs: [settings_ref_input(default_ps())],
+      outputs: [
+        circle_output(out_datum),
+        tag_output(
+          vk_addr(treasury_pkh),
+          from_lovelace(2_000_000),
+          payout_tag_data(cid, 0, ProtocolFee),
+        ),
+        tag_output(
+          base_addr(alice_pkh, alice_stake),
+          from_lovelace(98_000_000),
+          payout_tag_data(cid, 0, WinnerInstant),
+        ),
+      ],
+      withdrawals: [Pair(Script(settlement_hash), 0)],
+      redeemers: [spend_rdmr(1, rdmr)],
+      validity_range: mk_range(Some(1_150_000), Some(1_200_000)),
+    }
+  settlement.settlement.withdraw(
+    circle_policy,
+    settings_policy,
+    settings_token,
+    Void,
+    Script(settlement_hash),
+    tx,
+  )
+}
+
+test attack_reject_disburse_wrong_round_winner() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Active { round: 0, round_deadline_ms: 1_500_000 },
+      members: three_members(True, cfg.collateral_bond),
+      round_pot_collected: 150_000_000,
+      round_slashed_collateral: 0,
+    }
+  let out_datum =
+    CircleDatum {
+      ..in_datum,
+      status: Active { round: 1, round_deadline_ms: 1_800_000 },
+      members: three_members(False, cfg.collateral_bond),
+      round_pot_collected: 0,
+    }
+  let rdmr = DisburseRound { out_ix: 0 }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      reference_inputs: [settings_ref_input(default_ps())],
+      outputs: [
+        circle_output(out_datum),
+        tag_output(
+          vk_addr(treasury_pkh),
+          from_lovelace(3_000_000),
+          payout_tag_data(cid, 0, ProtocolFee),
+        ),
+        // Sends Round 0 pot to Bob instead of Alice.
+        tag_output(
+          vk_addr(bob_pkh),
+          from_lovelace(147_000_000),
+          payout_tag_data(cid, 0, WinnerInstant),
+        ),
+      ],
+      withdrawals: [Pair(Script(settlement_hash), 0)],
+      redeemers: [spend_rdmr(1, rdmr)],
+      validity_range: mk_range(Some(1_150_000), Some(1_200_000)),
+    }
+  settlement.settlement.withdraw(
+    circle_policy,
+    settings_policy,
+    settings_token,
+    Void,
+    Script(settlement_hash),
+    tx,
+  )
+}
+
+test attack_reject_settle_all_exits_missing_creator_deposit() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Completed,
+      members: three_members(False, 100_000_000),
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      reference_inputs: [settings_ref_input(default_ps())],
+      outputs: [
+        tag_output(
+          base_addr(alice_pkh, alice_stake),
+          from_lovelace(100_000_000),
+          payout_tag_data(cid, 0, ExitRefund),
+        ),
+        tag_output(
+          vk_addr(bob_pkh),
+          from_lovelace(100_000_000),
+          payout_tag_data(cid, 1, ExitRefund),
+        ),
+        tag_output(
+          vk_addr(carol_pkh),
+          from_lovelace(100_000_000),
+          payout_tag_data(cid, 2, ExitRefund),
+        ),
+        // CreatorDepositReturn output omitted.
+      ],
+      mint: from_asset(circle_policy, cid, -1),
+      withdrawals: [Pair(Script(settlement_hash), 0)],
+      redeemers: [spend_rdmr(1, SettleAllExits)],
+    }
+  settlement.settlement.withdraw(
+    circle_policy,
+    settings_policy,
+    settings_token,
+    Void,
+    Script(settlement_hash),
+    tx,
+  )
+}
+
+test attack_reject_settle_all_exits_without_burning_nft() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Completed,
+      members: three_members(False, 100_000_000),
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      reference_inputs: [settings_ref_input(default_ps())],
+      outputs: [
+        tag_output(
+          base_addr(alice_pkh, alice_stake),
+          from_lovelace(100_000_000),
+          payout_tag_data(cid, 0, ExitRefund),
+        ),
+        tag_output(
+          vk_addr(bob_pkh),
+          from_lovelace(100_000_000),
+          payout_tag_data(cid, 1, ExitRefund),
+        ),
+        tag_output(
+          vk_addr(carol_pkh),
+          from_lovelace(100_000_000),
+          payout_tag_data(cid, 2, ExitRefund),
+        ),
+        tag_output(
+          vk_addr(creator_pkh),
+          from_lovelace(cfg.creator_deposit),
+          payout_tag_data(cid, 0, CreatorDepositReturn),
+        ),
+      ],
+      // Thread NFT is not burned.
+      mint: zero,
+      withdrawals: [Pair(Script(settlement_hash), 0)],
+      redeemers: [spend_rdmr(1, SettleAllExits)],
+    }
+  settlement.settlement.withdraw(
+    circle_policy,
+    settings_policy,
+    settings_token,
+    Void,
+    Script(settlement_hash),
+    tx,
+  )
+}
+
+test attack_reject_burn_external_circle_nft() {
+  let cid = derive_circle_id(ref_at(0))
+  // Attacker attempts to burn a circle NFT sitting at a pubkey address (not Script(circle_policy)).
+  let foreign_input =
+    Input {
+      output_reference: ref_at(1),
+      output: Output {
+        address: vk_addr(bob_pkh),
+        value: from_lovelace(2_000_000) |> merge(from_asset(circle_policy, cid, 1)),
+        datum: NoDatum,
+        reference_script: None,
+      },
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [foreign_input],
+      mint: from_asset(circle_policy, cid, -1),
+    }
+  !circle.circle.mint(
+    settings_policy,
+    settings_token,
+    BurnCircles,
+    circle_policy,
+    tx,
+  )
+}
+
+test attack_reject_spend_contribute_burning_nft() fail {
+  let cid = derive_circle_id(ref_at(0))
+  let cfg = default_config(0)
+  let in_datum =
+    CircleDatum {
+      circle_id: cid,
+      config: cfg,
+      status: Active { round: 0, round_deadline_ms: 1_500_000 },
+      members: three_members(False, cfg.collateral_bond),
+      round_pot_collected: 0,
+      round_slashed_collateral: 0,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [circle_input(1, in_datum)],
+      outputs: [],
+      mint: from_asset(circle_policy, cid, -1),
+      extra_signatories: [alice_pkh],
+    }
+  circle.circle.spend(
+    settings_policy,
+    settings_token,
+    Some(in_datum),
+    Contribute { member_index: 0, out_ix: 0 },
+    ref_at(1),
+    tx,
+  )
+}
+
+test attack_reject_settings_premature_apply() fail {
+  let seed = ref_at(0)
+  let auth = VerificationKey(admin_pkh)
+  let cur_ps = default_ps()
+  let new_ps = ProtocolSettings { ..cur_ps, fee_bps: 150 }
+  let cur_data: Data = cur_ps
+  let new_data: Data = new_ps
+  let sd_prop =
+    settings_types.SettingsDatum {
+      current: cur_data,
+      next: Some(new_data),
+      next_apply: Some(160_000),
+    }
+  let sd_applied: Data =
+    settings_types.SettingsDatum { current: new_data, next: None, next_apply: None }
+  let val =
+    from_lovelace(2_000_000)
+      |> merge(from_asset(settings_policy, settings_token, 1))
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [
+        Input {
+          output_reference: ref_at(99),
+          output: Output {
+            address: settings_addr(),
+            value: val,
+            datum: InlineDatum(sd_prop),
+            reference_script: None,
+          },
+        },
+      ],
+      outputs: [
+        Output {
+          address: settings_addr(),
+          value: val,
+          datum: InlineDatum(sd_applied),
+          reference_script: None,
+        },
+      ],
+      // Attempts Apply before next_apply = 160_000.
+      validity_range: mk_range(Some(120_000), Some(150_000)),
+      extra_signatories: [admin_pkh],
+    }
+  settings.settings.spend(
+    seed,
+    auth,
+    auth,
+    60_000,
+    settings_token,
+    Some(sd_prop),
+    settings_types.Apply { out_ix: 0 },
+    ref_at(99),
+    tx,
+  )
+}
+
+test attack_reject_settings_unauthorized_propose() {
+  let seed = ref_at(0)
+  let auth = VerificationKey(admin_pkh)
+  let cur_ps = default_ps()
+  let new_ps = ProtocolSettings { ..cur_ps, fee_bps: 900 }
+  let cur_data: Data = cur_ps
+  let new_data: Data = new_ps
+  let sd_cur =
+    settings_types.SettingsDatum { current: cur_data, next: None, next_apply: None }
+  let sd_prop: Data =
+    settings_types.SettingsDatum {
+      current: cur_data,
+      next: Some(new_data),
+      next_apply: Some(160_000),
+    }
+  let val =
+    from_lovelace(2_000_000)
+      |> merge(from_asset(settings_policy, settings_token, 1))
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [settings_ref_input(cur_ps)],
+      outputs: [
+        Output {
+          address: settings_addr(),
+          value: val,
+          datum: InlineDatum(sd_prop),
+          reference_script: None,
+        },
+      ],
+      validity_range: mk_range(Some(90_000), Some(100_000)),
+      // Attacker signs instead of admin_pkh.
+      extra_signatories: [bob_pkh],
+    }
+  !settings.settings.spend(
+    seed,
+    auth,
+    auth,
+    60_000,
+    settings_token,
+    Some(sd_cur),
+    settings_types.Propose { out_ix: 0 },
+    ref_at(99),
+    tx,
+  )
+}
+
+test attack_reject_linear_vesting_attacker_cancel() fail {
+  let v_datum =
+    vesting_types.VestingDatum {
+      beneficiary: VerificationKey(alice_pkh),
+      locker: VerificationKey(alice_pkh),
+      vesting: [
+        vesting_types.VestedAsset {
+          policy: ada_policy_id,
+          name: ada_asset_name,
+          total: 44_100_000,
+        },
+      ],
+      start_time: 1_200_000,
+      end_time: 1_800_000,
+      recovery_time: 1_800_000 + vesting_recovery_grace_ms,
+    }
+  let v_data: Data = v_datum
+  let vest_out =
+    Output {
+      address: Address {
+        payment_credential: Script(vesting_hash),
+        stake_credential: Some(Inline(VerificationKey(alice_stake))),
+      },
+      value: from_lovelace(44_100_000),
+      datum: InlineDatum(v_data),
+      reference_script: None,
+    }
+  let tx =
+    Transaction {
+      ..placeholder,
+      inputs: [Input { output_reference: ref_at(10), output: vest_out }],
+      outputs: [
+        Output {
+          address: vk_addr(creator_pkh),
+          value: from_lovelace(44_100_000),
+          datum: NoDatum,
+          reference_script: None,
+        },
+      ],
+      // Creator tries to cancel Alice's self-locked vesting even after recovery_time.
+      extra_signatories: [creator_pkh],
+      validity_range: mk_range(
+        Some(1_800_000 + vesting_recovery_grace_ms + 10_000),
+        Some(1_800_000 + vesting_recovery_grace_ms + 20_000),
+      ),
+    }
+  linear_vesting.linear_vesting.spend(
+    settings_policy,
+    Some(v_datum),
+    vesting_types.Cancel,
+    ref_at(10),
+    tx,
+  )
+}
+
 // -----------------------------------------------------------------------------
 // 4. Fuzz property test: payout split conserves value with zero dust loss
 // -----------------------------------------------------------------------------

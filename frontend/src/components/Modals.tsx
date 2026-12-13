@@ -86,13 +86,21 @@ export function ProviderModal({
       ) : (
         <>
           <div className="field">
-            <label htmlFor="rv-prov-key">{copy.apiKey}</label>
+            <label htmlFor="rv-prov-key">
+              {draft.kind === "koios" ? copy.koiosKeyOpt : copy.apiKey}
+            </label>
             <input
               id="rv-prov-key"
               type="password"
               value={draft.apiKey}
               onChange={(e) => onChange({ ...draft, apiKey: e.target.value })}
-              placeholder={draft.kind === "demeter" ? "blockfrost1..." : "preprod..."}
+              placeholder={
+                draft.kind === "demeter"
+                  ? "blockfrost1..."
+                  : draft.kind === "koios"
+                    ? copy.koiosKeyPlaceholder
+                    : "preprod..."
+              }
             />
           </div>
           {draft.kind === "demeter" && (

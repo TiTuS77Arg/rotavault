@@ -9,6 +9,7 @@ import wasm from "vite-plugin-wasm";
 const here = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  base: "./",
   plugins: [
     react(),
     wasm(),
