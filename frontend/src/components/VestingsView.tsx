@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { vestedQuantity, type VestingOnChain } from "rotavault-off-chain";
 
 import type { Copy, Lang } from "../lib/i18n";
-import { formatAsset } from "../provider";
+import { formatAda, formatAsset, shortHex } from "../provider";
 import { Countdown } from "./ui";
 
 export function VestingsView({
@@ -11,6 +11,7 @@ export function VestingsView({
   wrongNetwork,
   busy,
   explorer,
+  minOutputAda,
   lang,
   copy,
   onConnectWallet,
@@ -21,6 +22,7 @@ export function VestingsView({
   wrongNetwork: boolean;
   busy: boolean;
   explorer: string;
+  minOutputAda: bigint;
   lang: Lang;
   copy: Copy["vestings"];
   onConnectWallet: () => void;
@@ -47,10 +49,13 @@ export function VestingsView({
 
   return (
     <section style={{ marginTop: 18 }}>
-      <div className="row" style={{ marginBottom: 14 }}>
+      <div className="row" style={{ marginBottom: 14, alignItems: "flex-end" }}>
         <div>
+          <h1 className="detail-title" style={{ marginBottom: 4 }}>
+            {copy.title}
+          </h1>
           <p className="muted-note" style={{ margin: 0 }}>
-            {copy.isolatedNote}
+            {!myCredHash && allVestings.length > 0 ? copy.publicScopeNote : copy.isolatedNote}
           </p>
         </div>
         {myCredHash && allVestings.length > 0 && (
@@ -88,16 +93,29 @@ export function VestingsView({
             const asset = v.datum.vesting[0];
             const start = Number(v.datum.startTimeMs);
             const end = Number(v.datum.endTimeMs);
+            const isAdaAsset = asset ? !asset.policyId && !asset.assetNameHex : true;
             const vested = asset
               ? vestedQuantity(asset.total, v.datum.startTimeMs, v.datum.endTimeMs, BigInt(nowMs))
               : 0n;
             const remaining = asset && asset.total > vested ? asset.total - vested : 0n;
+            // Align displayed ADA cents so Ready + Still Unlocking always sums cleanly to Total.
+            const vestedDisplay =
+              isAdaAsset && asset && nowMs < end ? (vested / 10_000n) * 10_000n : vested;
+            const remainingDisplay =
+              asset && asset.total > vestedDisplay ? asset.total - vestedDisplay : 0n;
             const pct =
               asset && asset.total > 0n
                 ? Math.min(100, Math.round((Number(vested) / Number(asset.total)) * 100))
                 : 100;
             const isMine = myCredHash !== null && myCredHash === v.datum.beneficiary.hash;
-            const canClaim = isMine && nowMs > start && !wrongNetwork && !busy;
+            const isFull = nowMs >= end;
+            const partialBlockedByMinAda =
+              !isFull &&
+              isAdaAsset &&
+              asset !== undefined &&
+              (vested < minOutputAda || remaining < minOutputAda);
+            const canClaim =
+              isMine && nowMs > start && !partialBlockedByMinAda && !wrongNetwork && !busy;
 
             return (
               <article
@@ -105,8 +123,14 @@ export function VestingsView({
                 className="card"
               >
                 <div className="row">
-                  <strong style={{ fontSize: 15.5 }}>{copy.cardTitle}</strong>
+                  <h2 className="card-title" style={{ fontSize: 15.5 }}>
+                    {copy.cardTitle}
+                  </h2>
                   <span className="pill pill-active tabular">{copy.vestedPct(pct)}</span>
+                </div>
+
+                <div className="hint mono" style={{ marginTop: -8 }}>
+                  {copy.beneficiary}: {shortHex(v.datum.beneficiary.hash, 10, 8)}
                 </div>
 
                 <div className="progress-track">
@@ -124,13 +148,13 @@ export function VestingsView({
                     <div>
                       <div className="kv-label">{copy.vestedNow}</div>
                       <div className="kv-val tabular">
-                        {formatAsset(vested, asset.policyId, asset.assetNameHex)}
+                        {formatAsset(vestedDisplay, asset.policyId, asset.assetNameHex)}
                       </div>
                     </div>
                     <div>
                       <div className="kv-label">{copy.remaining}</div>
                       <div className="kv-val tabular">
-                        {formatAsset(remaining, asset.policyId, asset.assetNameHex)}
+                        {formatAsset(remainingDisplay, asset.policyId, asset.assetNameHex)}
                       </div>
                     </div>
                     <div>
@@ -163,17 +187,24 @@ export function VestingsView({
                     {copy.connectToClaim}
                   </button>
                 ) : isMine ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={!canClaim}
-                    onClick={() => {
-                      const actionLabel = nowMs >= end ? copy.claimFull : copy.claimPartial;
-                      onClaim(v, Math.max(start + 1_000, nowMs - 10_000), actionLabel);
-                    }}
-                  >
-                    {nowMs >= end ? copy.claimFull : copy.claimPartial}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={!canClaim}
+                      onClick={() => {
+                        const actionLabel = isFull ? copy.claimFull : copy.claimPartial;
+                        onClaim(v, Math.max(start + 1_000, nowMs - 10_000), actionLabel);
+                      }}
+                    >
+                      {isFull ? copy.claimFull : copy.claimPartial}
+                    </button>
+                    {partialBlockedByMinAda && (
+                      <p className="hint" style={{ margin: 0 }}>
+                        {copy.partialWaitMin(formatAda(minOutputAda))}
+                      </p>
+                    )}
+                  </>
                 ) : (
                   <div className="muted" style={{ fontSize: 12.5, textAlign: "center" }}>
                     {copy.otherBeneficiary}

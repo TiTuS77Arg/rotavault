@@ -26,6 +26,7 @@ import {
   findValidator,
   getRotaVaultValidators,
   hasBundledBlueprint,
+  selectSeedUtxo,
 } from "./contract.js";
 import {
   ADA_ASSET,
@@ -263,5 +264,20 @@ describe("RotaVault Plutus V3 codec & math", () => {
     );
     expect(otherScripts.linearVestingHash).not.toBe(scripts.linearVestingHash);
     expect(otherScripts.linearVestingAddress).not.toBe(scripts.linearVestingAddress);
+  });
+
+  it("selects a clean non-collateral pure-ADA UTxO in selectSeedUtxo", () => {
+    const picked = selectSeedUtxo([
+      { id: "collateral", value: { lovelace: 5_000_000n } },
+      { id: "nft-heavy", value: { lovelace: 40_000_000n, tokenA: 1n, tokenB: 1n } },
+      { id: "clean-ada", value: { lovelace: 25_000_000n } },
+    ]);
+    expect(picked?.id).toBe("clean-ada");
+
+    const fallbackMulti = selectSeedUtxo([
+      { id: "many", value: { lovelace: 10_000_000n, a: 1n, b: 1n } },
+      { id: "one", value: { lovelace: 10_000_000n, a: 1n } },
+    ]);
+    expect(fallbackMulti?.id).toBe("one");
   });
 });

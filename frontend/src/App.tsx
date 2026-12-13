@@ -121,6 +121,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.title = COPY[lang].pageTitle;
   }, [lang]);
 
   useEffect(() => {
@@ -225,11 +226,24 @@ export function App() {
           reader.fetchSettings(),
           reader.fetchCircles(),
         ]);
+        // Only query vesting addresses for connected wallet + winners of already-disbursed
+        // vested rounds so Blockfrost/Demeter does not log 404s for unused addresses.
         const stakeHints = [
           ...(walletAddress ? [walletAddress] : []),
-          ...cs.flatMap((c) => c.datum.members.map((m) => m.address)),
+          ...cs.flatMap((c) => {
+            if (c.datum.config.vestingBps <= 0n) return [];
+            const st = c.datum.status;
+            if (st.kind === "Active" && st.round > 0n) {
+              return c.datum.members.slice(0, Number(st.round)).map((m) => m.address);
+            }
+            if (st.kind === "Completed" || st.kind === "WindingDown") {
+              return c.datum.members.map((m) => m.address);
+            }
+            return [];
+          }),
         ];
-        const vs = await reader.fetchVestings(undefined, stakeHints);
+        const vs =
+          stakeHints.length > 0 ? await reader.fetchVestings(undefined, stakeHints) : [];
         setSettings(s);
         setCircles(cs);
         setAllVestings(vs);
@@ -810,6 +824,7 @@ export function App() {
         <div role="tabpanel">
         {tab === "circles" && !selectedCircle && (
           <>
+            <h2 className="sr-only">{t.nav.circlesSrHeading}</h2>
             {circles.length > 0 && (
               <div className="filter-bar" style={{ marginTop: 18 }}>
                 {(
@@ -876,7 +891,7 @@ export function App() {
                       className="btn btn-primary"
                       onClick={() => setTab("create")}
                     >
-                      {t.filters.emptyCta}
+                      {circles.length > 0 ? t.hero.cta : t.filters.emptyCta}
                     </button>
                   </div>
                 )}
@@ -949,11 +964,12 @@ export function App() {
             wrongNetwork={wrongNetwork}
             busy={activeTx !== null}
             explorer={exp}
+            minOutputAda={minOutputAda}
             lang={lang}
             copy={t.vestings}
             onConnectWallet={() => void openWalletPicker()}
             onClaim={(v, claimAfterMs, label) =>
-              void runTx(label, (c) => c.claimVesting(v, claimAfterMs))
+              void runTx(label, (c) => c.claimVesting(v, claimAfterMs, minOutputAda))
             }
           />
         )}

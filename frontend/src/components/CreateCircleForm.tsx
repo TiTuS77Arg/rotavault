@@ -67,8 +67,9 @@ export function CreateCircleForm({
 }) {
   const [activeTemplate, setActiveTemplate] = useState<string>("demo");
   const [mode, setMode] = useState<"community" | "full">("community");
-  const [targetMembers, setTargetMembers] = useState(3);
+  const [membersRaw, setMembersRaw] = useState("3");
   const [quotaAda, setQuotaAda] = useState("50");
+  const [quotaToken, setQuotaToken] = useState("2000000");
   const [bondMultiplier, setBondMultiplier] = useState(1);
 
   const [roundVal, setRoundVal] = useState("10");
@@ -94,7 +95,7 @@ export function CreateCircleForm({
     setCrossAsset(false);
     if (id === "demo") {
       setMode("community");
-      setTargetMembers(3);
+      setMembersRaw("3");
       setQuotaAda("50");
       setBondMultiplier(1);
       setRoundVal("10");
@@ -107,7 +108,7 @@ export function CreateCircleForm({
       setVestingUnit("min");
     } else if (id === "friends") {
       setMode("community");
-      setTargetMembers(4);
+      setMembersRaw("4");
       setQuotaAda("100");
       setBondMultiplier(1);
       setRoundVal("30");
@@ -118,7 +119,7 @@ export function CreateCircleForm({
       setVestingPct(0);
     } else if (id === "trustless") {
       setMode("full");
-      setTargetMembers(3);
+      setMembersRaw("3");
       setQuotaAda("50");
       setBondMultiplier(2);
       setRoundVal("7");
@@ -132,6 +133,17 @@ export function CreateCircleForm({
     }
   };
 
+  const membersTrim = membersRaw.trim();
+  const parsedMembersNum = Number(membersTrim);
+  const membersValid =
+    membersTrim.length > 0 &&
+    Number.isInteger(parsedMembersNum) &&
+    parsedMembersNum >= 2 &&
+    parsedMembersNum <= 12;
+  const targetMembers = membersValid
+    ? parsedMembersNum
+    : Math.min(12, Math.max(2, Math.round(parsedMembersNum) || 2));
+
   const maxMultiplier = Math.max(1, targetMembers - 1);
   const effectiveMultiplier =
     mode === "full" ? maxMultiplier : Math.min(Math.max(1, bondMultiplier), maxMultiplier);
@@ -141,9 +153,10 @@ export function CreateCircleForm({
     ? potAssetHexRaw.trim().toLowerCase()
     : asciiToHex(potAssetLabel.trim());
   const tokenUnitLabel = crossAsset ? potAssetLabel.trim() || "units" : "ADA";
+  const activeQuotaRaw = crossAsset ? quotaToken : quotaAda;
 
   const parsedQuota = (() => {
-    const n = Number(quotaAda);
+    const n = Number(activeQuotaRaw);
     if (!Number.isFinite(n) || n <= 0) return 0n;
     return crossAsset ? BigInt(Math.floor(n)) : BigInt(Math.round(n * 1_000_000));
   })();
@@ -163,6 +176,7 @@ export function CreateCircleForm({
     minOutputAda,
   );
   const rawFee = (fullPot * feeBps) / 10_000n;
+  const displayFee = !crossAsset && rawFee > 0n && rawFee < minOutputAda ? rawFee : previewSplit.fee;
 
   const roundMs = Math.round((Number(roundVal) || 0) * UNIT_MS[roundUnit]);
   const joinMs = Math.round((Number(joinVal) || 0) * UNIT_MS[joinUnit]);
@@ -171,19 +185,39 @@ export function CreateCircleForm({
       ? Math.round((Number(vestingVal) || 0) * UNIT_MS[vestingUnit])
       : 0;
 
+  type FieldKey =
+    | "members"
+    | "quota"
+    | "round"
+    | "bond"
+    | "join"
+    | "vesting"
+    | "policy"
+    | "asset"
+    | "slash";
+
   const validation = useMemo((): {
     message: string;
+    field?: FieldKey;
     suggestedAda?: number;
     isAdvanced?: boolean;
   } | null => {
     const v = copy.validation;
     if (!settings) return { message: v.noSettings };
+    if (!membersValid) return { message: v.badMembers, field: "members" };
     if (bondMultiplier < 1 || (mode === "community" && bondMultiplier > maxMultiplier)) {
-      return { message: v.badBondMult(maxMultiplier), isAdvanced: true };
+      return { message: v.badBondMult(maxMultiplier), field: "bond", isAdvanced: true };
     }
-    if (parsedQuota < settings.datum.current.minQuota) return { message: v.belowMinQuota };
+    if (parsedQuota < settings.datum.current.minQuota) {
+      const minText = crossAsset
+        ? formatUnits(settings.datum.current.minQuota, tokenUnitLabel)
+        : formatAda(settings.datum.current.minQuota);
+      return { message: v.belowMinQuota(minText), field: "quota" };
+    }
     if (!crossAsset) {
-      if (parsedQuota < minOutputAda) return { message: v.minAdaQuota(formatAda(minOutputAda)) };
+      if (parsedQuota < minOutputAda) {
+        return { message: v.minAdaQuota(formatAda(minOutputAda)), field: "quota" };
+      }
       if (rawFee > 0n && rawFee < minOutputAda) {
         const denom = feeBps * BigInt(targetMembers);
         const minLovelace = (minOutputAda * 10_000n + denom - 1n) / denom;
@@ -196,40 +230,47 @@ export function CreateCircleForm({
             formatAda(minOutputAda),
             suggested,
           ),
+          field: "quota",
           suggestedAda: suggested,
         };
       }
       if (effectiveVestingPct > 0 && previewSplit.vested < minOutputAda) {
-        return { message: v.minVested(formatAda(minOutputAda)), isAdvanced: true };
+        return {
+          message: v.minVested(formatAda(minOutputAda)),
+          field: "vesting",
+          isAdvanced: true,
+        };
       }
       if (previewSplit.instant < minOutputAda) {
-        return { message: v.minInstant(formatAda(minOutputAda)) };
+        return { message: v.minInstant(formatAda(minOutputAda)), field: "quota" };
       }
     } else {
       if (!/^[0-9a-fA-F]{56}$/.test(potPolicyId.trim())) {
-        return { message: v.badPolicy, isAdvanced: true };
+        return { message: v.badPolicy, field: "policy", isAdvanced: true };
       }
       if (!/^[0-9a-fA-F]{0,64}$/.test(resolvedHex)) {
-        return { message: v.badAssetName, isAdvanced: true };
+        return { message: v.badAssetName, field: "asset", isAdvanced: true };
       }
       if (parsedSlash < minOutputAda) {
-        return { message: v.minSlash(formatAda(minOutputAda)), isAdvanced: true };
+        return { message: v.minSlash(formatAda(minOutputAda)), field: "slash", isAdvanced: true };
       }
     }
-    if (roundMs <= 0) return { message: v.badRound };
-    if (joinMs < 3 * 60_000) return { message: v.badJoin, isAdvanced: true };
+    if (roundMs <= 0) return { message: v.badRound, field: "round" };
+    if (joinMs < 3 * 60_000) return { message: v.badJoin, field: "join", isAdvanced: true };
     if (effectiveVestingPct > 0 && vestingMs <= 0) {
-      return { message: v.badVestingDur, isAdvanced: true };
+      return { message: v.badVestingDur, field: "vesting", isAdvanced: true };
     }
     return null;
   }, [
     copy.validation,
     settings,
+    membersValid,
     bondMultiplier,
     mode,
     maxMultiplier,
     parsedQuota,
     crossAsset,
+    tokenUnitLabel,
     minOutputAda,
     rawFee,
     feeBps,
@@ -247,11 +288,13 @@ export function CreateCircleForm({
 
   const handleMembersChange = (raw: string) => {
     setActiveTemplate("");
-    const clamped = Math.min(12, Math.max(2, Number(raw) || 2));
-    setTargetMembers(clamped);
-    setBondMultiplier((prev) =>
-      mode === "full" ? clamped - 1 : Math.min(Math.max(1, prev), clamped - 1),
-    );
+    setMembersRaw(raw);
+    const n = Number(raw.trim());
+    if (Number.isInteger(n) && n >= 2 && n <= 12) {
+      setBondMultiplier((prev) =>
+        mode === "full" ? n - 1 : Math.min(Math.max(1, prev), n - 1),
+      );
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -298,7 +341,7 @@ export function CreateCircleForm({
     <form className="create-layout" onSubmit={handleSubmit}>
       <div className="card">
         <div>
-          <h2 className="detail-title">{copy.title}</h2>
+          <h1 className="detail-title">{copy.title}</h1>
           <p className="muted" style={{ margin: "6px 0 0", fontSize: 14 }}>
             {copy.subtitle}
           </p>
@@ -326,27 +369,48 @@ export function CreateCircleForm({
             <label htmlFor="rv-members">{copy.members}</label>
             <input
               id="rv-members"
+              name="members"
               type="number"
               min={2}
               max={12}
-              value={targetMembers}
+              step={1}
+              value={membersRaw}
+              aria-invalid={validation?.field === "members" || undefined}
+              aria-describedby={validation?.field === "members" ? "rv-err-members" : undefined}
               onChange={(e) => handleMembersChange(e.target.value)}
             />
+            {validation?.field === "members" && (
+              <span id="rv-err-members" className="field-error" role="alert">
+                {validation.message}
+              </span>
+            )}
           </div>
 
           <div className="field">
             <label htmlFor="rv-quota">{crossAsset ? copy.quotaToken : copy.quotaAda}</label>
             <input
               id="rv-quota"
+              name="quota"
               type="number"
               min={crossAsset ? 1 : 2}
               step="1"
-              value={quotaAda}
+              value={activeQuotaRaw}
+              aria-invalid={validation?.field === "quota" || undefined}
+              aria-describedby={validation?.field === "quota" ? "rv-err-quota" : undefined}
               onChange={(e) => {
                 setActiveTemplate("");
-                setQuotaAda(e.target.value);
+                if (crossAsset) {
+                  setQuotaToken(e.target.value);
+                } else {
+                  setQuotaAda(e.target.value);
+                }
               }}
             />
+            {validation?.field === "quota" && (
+              <span id="rv-err-quota" className="field-error" role="alert">
+                {validation.message}
+              </span>
+            )}
           </div>
 
           <div className="field full">
@@ -374,15 +438,20 @@ export function CreateCircleForm({
               <div className="input-group freq-custom">
                 <input
                   id="rv-round-val"
+                  name="roundDuration"
                   type="number"
                   min={1}
                   value={roundVal}
+                  aria-invalid={validation?.field === "round" || undefined}
+                  aria-describedby={validation?.field === "round" ? "rv-err-round" : undefined}
                   onChange={(e) => {
                     setActiveTemplate("");
                     setRoundVal(e.target.value);
                   }}
                 />
                 <select
+                  id="rv-round-unit"
+                  name="roundDurationUnit"
                   aria-label={`${copy.roundDuration} unit`}
                   value={roundUnit}
                   onChange={(e) => {
@@ -396,6 +465,11 @@ export function CreateCircleForm({
                 </select>
               </div>
             </div>
+            {validation?.field === "round" && (
+              <span id="rv-err-round" className="field-error" role="alert">
+                {validation.message}
+              </span>
+            )}
           </div>
         </div>
 
@@ -429,6 +503,11 @@ export function CreateCircleForm({
               <span>{copy.modeFullDesc}</span>
             </button>
           </div>
+          {mode === "community" && (
+            <p className="hint" style={{ margin: "8px 0 0" }}>
+              {copy.modeCommunityHint}
+            </p>
+          )}
         </div>
 
         <details
@@ -484,6 +563,8 @@ export function CreateCircleForm({
                     }}
                   />
                   <select
+                    id="rv-join-unit"
+                    name="joinWindowUnit"
                     aria-label={`${copy.joinWindow} unit`}
                     value={joinUnit}
                     onChange={(e) => {
@@ -496,6 +577,11 @@ export function CreateCircleForm({
                     <option value="days">{copy.units.days}</option>
                   </select>
                 </div>
+                {validation?.field === "join" && (
+                  <span id="rv-err-join" className="field-error" role="alert">
+                    {validation.message}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -514,50 +600,65 @@ export function CreateCircleForm({
                 <span>{copy.vestingToggle}</span>
               </label>
               {vestingEnabled && (
-                <div className="form-grid" style={{ marginTop: 12 }}>
-                  <div className="field">
-                    <label htmlFor="rv-vest-pct">{copy.vestingShare(vestingPct)}</label>
-                    <input
-                      id="rv-vest-pct"
-                      type="range"
-                      min={5}
-                      max={80}
-                      step={5}
-                      value={vestingPct}
-                      onChange={(e) => {
-                        setActiveTemplate("");
-                        setVestingPct(Number(e.target.value));
-                      }}
-                    />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="rv-vest-val">{copy.vestingDuration}</label>
-                    <div className="input-group">
+                <>
+                  <p className="hint" style={{ margin: "8px 0 0" }}>
+                    {copy.vestingHint}
+                  </p>
+                  <div className="form-grid" style={{ marginTop: 12 }}>
+                    <div className="field">
+                      <label htmlFor="rv-vest-pct">{copy.vestingShare(vestingPct)}</label>
                       <input
-                        id="rv-vest-val"
-                        type="number"
-                        min={1}
-                        value={vestingVal}
+                        id="rv-vest-pct"
+                        name="vestingPct"
+                        type="range"
+                        min={5}
+                        max={80}
+                        step={5}
+                        value={vestingPct}
                         onChange={(e) => {
                           setActiveTemplate("");
-                          setVestingVal(e.target.value);
+                          setVestingPct(Number(e.target.value));
                         }}
                       />
-                      <select
-                        aria-label={`${copy.vestingDuration} unit`}
-                        value={vestingUnit}
-                        onChange={(e) => {
-                          setActiveTemplate("");
-                          setVestingUnit(e.target.value as TimeUnit);
-                        }}
-                      >
-                        <option value="min">{copy.units.min}</option>
-                        <option value="hours">{copy.units.hours}</option>
-                        <option value="days">{copy.units.days}</option>
-                      </select>
+                    </div>
+                    <div className="field">
+                      <label htmlFor="rv-vest-val">{copy.vestingDuration}</label>
+                      <div className="input-group">
+                        <input
+                          id="rv-vest-val"
+                          name="vestingDuration"
+                          type="number"
+                          min={1}
+                          value={vestingVal}
+                          aria-invalid={validation?.field === "vesting" || undefined}
+                          onChange={(e) => {
+                            setActiveTemplate("");
+                            setVestingVal(e.target.value);
+                          }}
+                        />
+                        <select
+                          id="rv-vest-unit"
+                          name="vestingDurationUnit"
+                          aria-label={`${copy.vestingDuration} unit`}
+                          value={vestingUnit}
+                          onChange={(e) => {
+                            setActiveTemplate("");
+                            setVestingUnit(e.target.value as TimeUnit);
+                          }}
+                        >
+                          <option value="min">{copy.units.min}</option>
+                          <option value="hours">{copy.units.hours}</option>
+                          <option value="days">{copy.units.days}</option>
+                        </select>
+                      </div>
+                      {validation?.field === "vesting" && (
+                        <span className="field-error" role="alert">
+                          {validation.message}
+                        </span>
+                      )}
                     </div>
                   </div>
-                </div>
+                </>
               )}
             </div>
 
@@ -583,10 +684,17 @@ export function CreateCircleForm({
                     <label htmlFor="rv-policy">{copy.policyId}</label>
                     <input
                       id="rv-policy"
+                      name="potPolicyId"
                       value={potPolicyId}
+                      aria-invalid={validation?.field === "policy" || undefined}
                       onChange={(e) => setPotPolicyId(e.target.value)}
                       placeholder="56-character policy hash…"
                     />
+                    {validation?.field === "policy" && (
+                      <span className="field-error" role="alert">
+                        {validation.message}
+                      </span>
+                    )}
                   </div>
                   <div className="field">
                     <label htmlFor="rv-asset-name">
@@ -639,9 +747,9 @@ export function CreateCircleForm({
       </div>
 
       <aside className="card summary-sticky">
-        <h3 className="section-heading" style={{ margin: 0 }}>
+        <h2 className="section-heading" style={{ margin: 0 }}>
           {copy.summaryTitle}
-        </h3>
+        </h2>
         <div className="summary-rows">
           <div className="summary-row">
             <span>{copy.fullPot}</span>
@@ -659,7 +767,7 @@ export function CreateCircleForm({
           </div>
           <div className="summary-row">
             <span>{copy.protocolFee(feePctText)}</span>
-            <strong className="mono tabular">{fmtPot(previewSplit.fee)}</strong>
+            <strong className="mono tabular">{fmtPot(displayFee)}</strong>
           </div>
           <div className="summary-row summary-row-em">
             <span>{copy.winnerSplit}</span>

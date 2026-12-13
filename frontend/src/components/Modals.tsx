@@ -306,6 +306,7 @@ export function ContractsModal({
                   value={settings.datum.current.treasury}
                   label={copyLabel}
                   copiedLabel={copiedLabel}
+                  ariaLabel={`${copyLabel} ${copy.treasury}`}
                 />
               </div>
             </div>
@@ -321,9 +322,19 @@ export function ContractsModal({
               <div className="code-line">
                 <span className="code-line-val">{value}</span>
                 <span className="code-line-actions">
-                  <CopyButton value={value} label={copyLabel} copiedLabel={copiedLabel} />
+                  <CopyButton
+                    value={value}
+                    label={copyLabel}
+                    copiedLabel={copiedLabel}
+                    ariaLabel={`${copyLabel} ${label}`}
+                  />
                   {route && (
-                    <a href={`${explorer}/${route}/${value}`} target="_blank" rel="noreferrer">
+                    <a
+                      href={`${explorer}/${route}/${value}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`${label} — ${copy.explorer}`}
+                    >
                       {copy.explorer}
                     </a>
                   )}

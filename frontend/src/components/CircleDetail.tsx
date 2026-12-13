@@ -180,7 +180,7 @@ export function CircleDetail({
         <div className="toolbar">
           <CopyButton
             value={inviteUrl}
-            label={copy.copyInvite}
+            label={datum.status.kind === "Recruiting" ? copy.copyInvite : copy.copyCircleLink}
             copiedLabel={copy.copied}
             className="btn btn-sm"
           />
@@ -199,15 +199,22 @@ export function CircleDetail({
         <div className="row" style={{ alignItems: "flex-start" }}>
           <div>
             <div className="row" style={{ justifyContent: "flex-start", gap: 10 }}>
-              <h2 className="detail-title">{circleDisplayTitle(circle, lang)}</h2>
+              <h1 className="detail-title">{circleDisplayTitle(circle, lang)}</h1>
               <span className={`pill pill-${datum.status.kind.toLowerCase()}`}>
                 {statusLabel(datum.status.kind, lang)}
               </span>
             </div>
             <div className="detail-sub">
-              <span className="mono">#{shortHex(datum.circleId, 12, 8)}</span>
-              <CopyButton value={datum.circleId} label={copy.copy} copiedLabel={copy.copied} />
-              <span aria-hidden="true">·</span>
+              <span className="detail-id-group">
+                <span className="mono">#{shortHex(datum.circleId, 12, 8)}</span>
+                <CopyButton
+                  value={datum.circleId}
+                  label={copy.copy}
+                  copiedLabel={copy.copied}
+                  ariaLabel={`${copy.copy} Circle ID`}
+                />
+              </span>
+              <span className="detail-sep" aria-hidden="true">·</span>
               <button type="button" className="inline-link-btn" onClick={onOpenContracts}>
                 {copy.verifyRules}
               </button>
@@ -318,6 +325,15 @@ export function CircleDetail({
               )}
 
             {datum.status.kind === "Active" &&
+              !myCredHash &&
+              !allCovered &&
+              remainingUnpaid > 0 && (
+                <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
+                  {copy.actions.connectToContribute(currentRoundNum, fmtPot(cfg.quota))}
+                </button>
+              )}
+
+            {datum.status.kind === "Active" &&
               myIndex >= 0 &&
               !datum.members[myIndex].paidCurrentRound && (
                 <button
@@ -325,10 +341,16 @@ export function CircleDetail({
                   className="btn btn-primary"
                   disabled={busy || wrongNetwork}
                   onClick={() =>
-                    void onAction(
-                      copy.actions.contribute(currentRoundNum, fmtPot(cfg.quota)),
-                      (c) => c.contribute(circle, myIndex),
-                    )
+                    onConfirm({
+                      title: copy.confirm.contributeTitle(currentRoundNum),
+                      bullets: copy.confirm.contributeBullets(fmtPot(cfg.quota), currentRoundNum),
+                      tone: "primary",
+                      onConfirm: () =>
+                        onAction(
+                          copy.actions.contribute(currentRoundNum, fmtPot(cfg.quota)),
+                          (c) => c.contribute(circle, myIndex),
+                        ),
+                    })
                   }
                 >
                   {wrongNetwork
@@ -474,7 +496,7 @@ export function CircleDetail({
           </div>
         </div>
 
-        <details className="rules-box">
+        <details className="rules-box" open={datum.status.kind === "Recruiting"}>
           <summary>{copy.rulesTitle}</summary>
           <div className="rules-grid">
             <div>
@@ -529,9 +551,9 @@ export function CircleDetail({
         </details>
 
         <div>
-          <h3 className="section-heading">{copy.tableTitle}</h3>
+          <h2 className="section-heading">{copy.tableTitle}</h2>
           <div className="table-wrap">
-            <table>
+            <table className="members-table">
               <thead>
                 <tr>
                   <th>{copy.cols.turn}</th>
@@ -553,14 +575,17 @@ export function CircleDetail({
                     roundOverdue && !m.paidCurrentRound && m.collateralRemaining < cfg.slashPerQuota;
                   return (
                     <tr key={`${m.address}-${i}`}>
-                      <td className="mono tabular">#{i + 1}</td>
-                      <td>
+                      <td className="mono tabular" data-label={copy.cols.turn}>
+                        #{i + 1}
+                      </td>
+                      <td data-label={copy.cols.member}>
                         <div className="addr-cell">
                           <span className="mono">{shortHex(m.address, 11, 7)}</span>
                           <CopyButton
                             value={m.address}
                             label={copy.copy}
                             copiedLabel={copy.copied}
+                            ariaLabel={`${copy.copy} ${copy.cols.member} #${i + 1}`}
                           />
                           {isMe && <span className="pill pill-you">{copy.you}</span>}
                           {isRecipient && (
@@ -568,8 +593,10 @@ export function CircleDetail({
                           )}
                         </div>
                       </td>
-                      <td className="mono tabular">{fmtBond(m.collateralRemaining)}</td>
-                      <td>
+                      <td className="mono tabular" data-label={copy.cols.bondLeft}>
+                        {fmtBond(m.collateralRemaining)}
+                      </td>
+                      <td data-label={copy.cols.roundStatus}>
                         {m.paidCurrentRound ? (
                           <span className="pill pill-active">{copy.covered}</span>
                         ) : datum.status.kind === "Active" ? (
@@ -583,9 +610,14 @@ export function CircleDetail({
                         )}
                       </td>
                       {hasAnyDefaults && (
-                        <td className="mono tabular">{m.defaultsCount.toString()}</td>
+                        <td className="mono tabular" data-label={copy.cols.defaults}>
+                          {m.defaultsCount.toString()}
+                        </td>
                       )}
-                      <td>
+                      <td
+                        data-label={copy.cols.action}
+                        className={!canSlash && !canLiquidate ? "cell-empty-action" : undefined}
+                      >
                         {canSlash && (
                           <button
                             type="button"
@@ -626,6 +658,7 @@ export function CircleDetail({
                             {copy.actions.liquidate}
                           </button>
                         )}
+                        {!canSlash && !canLiquidate && <span className="muted">—</span>}
                       </td>
                     </tr>
                   );
@@ -636,8 +669,10 @@ export function CircleDetail({
                     const highlightNext = offset === 0 && myIndex === -1 && !joinExpired;
                     return (
                       <tr key={`open-${seatNum}`} className="row-open-seat">
-                        <td className="mono tabular">#{seatNum}</td>
-                        <td colSpan={hasAnyDefaults ? 5 : 4}>
+                        <td className="mono tabular" data-label={copy.cols.turn}>
+                          #{seatNum}
+                        </td>
+                        <td colSpan={hasAnyDefaults ? 5 : 4} data-label={copy.cols.member}>
                           <span className="muted">{copy.openSeat}</span>
                           {highlightNext && (
                             <span className="pill pill-recruiting" style={{ marginLeft: 10 }}>

@@ -77,11 +77,13 @@ export function CopyButton({
   value,
   label,
   copiedLabel,
+  ariaLabel,
   className = "btn btn-ghost btn-xs",
 }: {
   value: string;
   label: string;
   copiedLabel: string;
+  ariaLabel?: string;
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
@@ -98,11 +100,19 @@ export function CopyButton({
   };
 
   return (
-    <button type="button" className={className} onClick={(e) => void handleCopy(e)}>
+    <button
+      type="button"
+      className={className}
+      aria-label={ariaLabel}
+      onClick={(e) => void handleCopy(e)}
+    >
       {copied ? copiedLabel : label}
     </button>
   );
 }
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Modal({
   open,
@@ -121,13 +131,49 @@ export function Modal({
   size?: "md" | "lg";
   children: ReactNode;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+
+    // Move keyboard focus into the dialog on open.
+    if (dialog) {
+      const focusables = dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
+      (focusables[0] ?? dialog).focus();
+    }
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialog) {
+        const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialog.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
+
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      prevFocus?.focus();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -135,14 +181,16 @@ export function Modal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        tabIndex={-1}
         className={`modal ${size === "lg" ? "modal-lg" : ""}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-head">
-          <h3 id={titleId}>{title}</h3>
+          <h2 id={titleId}>{title}</h2>
           <button
             type="button"
             className="icon-btn"

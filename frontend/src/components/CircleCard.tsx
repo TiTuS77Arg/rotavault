@@ -64,24 +64,23 @@ export function CircleCard({
         ? copy.ctaPayNow
         : copy.ctaOpen;
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      onSelect(datum.circleId);
-    }
-  };
+  const titleText = circleDisplayTitle(circle, lang);
 
   return (
     <article
-      role="button"
-      tabIndex={0}
       className={`card card-interactive ${mustPay || allCovered ? "card-highlight" : ""}`}
-      onClick={() => onSelect(datum.circleId)}
-      onKeyDown={handleKeyDown}
     >
-      <div className="row" style={{ alignItems: "flex-start" }}>
-        <div style={{ minWidth: 0 }}>
-          <h3 className="card-title">{circleDisplayTitle(circle, lang)}</h3>
+      <div className="card-head-row">
+        <div className="card-head-main">
+          <h3 className="card-title">
+            <button
+              type="button"
+              className="card-link-btn"
+              onClick={() => onSelect(datum.circleId)}
+            >
+              {titleText}
+            </button>
+          </h3>
           <div className="card-sub">{subtitle}</div>
         </div>
         <span className={`pill pill-${statusKey}`}>{statusLabel(datum.status.kind, lang)}</span>

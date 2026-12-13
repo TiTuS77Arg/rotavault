@@ -34,7 +34,7 @@ order). It supports two collateral models with the same validators:
 
 | Actor | Role |
 |---|---|
-| Protocol Admin | Holds `propose_auth` / `apply_auth` credentials on `settings`; launches the global `Settings` UTxO and submits delayed-apply parameter updates. Cannot pause, seize, redirect, or alter rules of active circles. |
+| Protocol Admin | Holds `propose_auth` / `apply_auth` credentials on `settings`; launches the global `Settings` UTxO and submits delayed-apply parameter updates. Cannot destroy `Settings` (`Close`/`Burn` disabled) or retroactively change `fee_bps` of active circles (snapshotted at creation); in v1 `settlement_script_hash`, `vesting_script_hash`, and `treasury` are read live from `Settings` (subject to `apply_delay`), and v2 snapshots script hashes into `CircleConfig` alongside multisig/DAO governance. |
 | Creator | Initializes a new circle by supplying a seed UTxO, an immutable `CircleConfig`, and a refundable `creator_deposit` covering Cardano's minimum UTxO ADA for the vault. Reclaims `creator_deposit` when the circle NFT is burned. |
 | Member | Joins a `Recruiting` circle by signing and locking `collateral_bond`, may `Leave` before activation, pays `quota` during each `Active` round, receives the round payout on turn `r`, claims any vested tranche from `linear_vesting`, and withdraws remaining collateral once terminal. |
 | Keeper (Anyone) | Permissionless caller who triggers expired `CancelCircle`, overdue `SlashDefault`, overdue `LiquidateInsolvent`, ready `DisburseRound`, or batch `SettleAllExits`. |

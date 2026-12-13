@@ -240,6 +240,38 @@ function payoutValue(
   return bag;
 }
 
+/**
+ * Select a clean wallet UTxO to seed a new circle thread NFT.
+ * Prefers pure-ADA UTxOs strictly above standard 5 ADA collateral UTxOs so
+ * creating a circle never accidentally spends the user's collateral or bloats
+ * the transaction with unrelated native assets.
+ */
+export function selectSeedUtxo<
+  T extends { value: Record<string, bigint | string | number> },
+>(utxos: readonly T[]): T | undefined {
+  if (utxos.length === 0) return undefined;
+  const lovelaceOf = (u: T): bigint => {
+    const raw = u.value.lovelace;
+    return raw !== undefined ? BigInt(raw) : 0n;
+  };
+  const assetCountOf = (u: T): number =>
+    Object.keys(u.value).filter((k) => k !== "lovelace" && BigInt(u.value[k] ?? 0) > 0n).length;
+
+  const pureAda = utxos.filter((u) => assetCountOf(u) === 0);
+  const nonCollateralPureAda = pureAda.filter((u) => lovelaceOf(u) > 6_000_000n);
+  if (nonCollateralPureAda.length > 0) {
+    return [...nonCollateralPureAda].sort((a, b) =>
+      lovelaceOf(b) > lovelaceOf(a) ? 1 : lovelaceOf(b) < lovelaceOf(a) ? -1 : 0,
+    )[0];
+  }
+  if (pureAda.length > 0) {
+    return [...pureAda].sort((a, b) =>
+      lovelaceOf(b) > lovelaceOf(a) ? 1 : lovelaceOf(b) < lovelaceOf(a) ? -1 : 0,
+    )[0];
+  }
+  return [...utxos].sort((a, b) => assetCountOf(a) - assetCountOf(b))[0];
+}
+
 /** Browser-safe read-only client for listing live Settings, Circles, and Vestings. */
 export class RotaVaultReader {
   readonly scripts: RotaVaultScripts;
@@ -318,21 +350,28 @@ export class RotaVaultReader {
     extraAddresses: string[] = [],
   ): Promise<VestingOnChain[]> {
     const targetCred = beneficiaryAddress ? paymentCredOf(beneficiaryAddress) : null;
-    const addressesToQuery = new Set<string>([this.scripts.linearVestingAddress]);
+    const addressesToQuery = new Set<string>();
     const candidates = beneficiaryAddress
       ? [beneficiaryAddress, ...extraAddresses]
       : extraAddresses;
+    if (candidates.length === 0) {
+      addressesToQuery.add(this.scripts.linearVestingAddress);
+    }
     for (const candidate of candidates) {
       try {
         const d = deserializeAddress(candidate);
-        if (d.stakeCredentialHash) {
+        const stakeHash = d.stakeCredentialHash || d.stakeScriptCredentialHash;
+        if (stakeHash) {
           addressesToQuery.add(
             serializePlutusScript(
               { code: this.scripts.linearVestingScript, version: LANGUAGE_VERSION },
-              d.stakeCredentialHash,
+              stakeHash,
               this.networkId,
+              Boolean(!d.stakeCredentialHash && d.stakeScriptCredentialHash),
             ).address,
           );
+        } else {
+          addressesToQuery.add(this.scripts.linearVestingAddress);
         }
       } catch {
         // Ignore non-standard addresses.
@@ -341,7 +380,13 @@ export class RotaVaultReader {
     const seen = new Set<string>();
     const out: VestingOnChain[] = [];
     for (const addr of addressesToQuery) {
-      const utxos = await this.provider.fetchAddressUTxOs(addr);
+      let utxos: UTxO[] = [];
+      try {
+        utxos = await this.provider.fetchAddressUTxOs(addr);
+      } catch {
+        // Providers like Blockfrost return 404 for unused addresses with zero UTxOs.
+        continue;
+      }
       for (const u of utxos) {
         const key = `${u.input.txHash}#${u.input.outputIndex}`;
         if (seen.has(key) || !u.output.plutusData) continue;
@@ -585,7 +630,7 @@ export class RotaVaultContract extends RotaVaultReader {
   ): Promise<{ built: BuiltTx; circleId: string; datum: CircleDatum }> {
     const settings = await this.requireSettings();
     const payer = await this.builder.readPayer(this.wallet);
-    const seed = payer.utxos[0];
+    const seed = selectSeedUtxo(payer.utxos);
     if (!seed) throw new Error("No UTxOs available in wallet to seed circle NFT.");
 
     const seedRef = { txHash: seed.txHash, outputIndex: seed.outputIndex };
@@ -1281,6 +1326,7 @@ export class RotaVaultContract extends RotaVaultReader {
   async claimVesting(
     vesting: VestingOnChain,
     lowerBoundMs = alignToSlotMs(Date.now() - 5_000),
+    minContinuationAda = 2_000_000n,
   ): Promise<BuiltTx> {
     const now = BigInt(alignToSlotMs(lowerBoundMs));
     const isFullClaim = now >= vesting.datum.endTimeMs;
@@ -1297,8 +1343,13 @@ export class RotaVaultContract extends RotaVaultReader {
         );
         const required = a.total - vested;
         if (required > 0n) {
-          remValue[assetUnit({ policyId: a.policyId, assetNameHex: a.assetNameHex })] =
-            required;
+          const unit = assetUnit({ policyId: a.policyId, assetNameHex: a.assetNameHex });
+          if (unit === "lovelace" && required < minContinuationAda) {
+            throw new Error(
+              `Remaining vested ADA (${required} lovelace) is below Cardano's minimum UTxO threshold (${minContinuationAda} lovelace). Wait until full unlock to claim everything cleanly.`,
+            );
+          }
+          remValue[unit] = required;
         }
       }
       continuation.push(

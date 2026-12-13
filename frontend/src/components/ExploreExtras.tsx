@@ -88,7 +88,7 @@ const SIM_DATA: Record<
     vestedPct: 0,
     feePct: 2,
     member3BondAfter: "50 ₳",
-    member3Paid: "50 ₳",
+    member3Paid: "−50 ₳",
   },
   slash: {
     potAda: 150,
@@ -110,7 +110,7 @@ const SIM_DATA: Record<
     vestedPct: 29.4,
     feePct: 2,
     member3BondAfter: "50 ₳",
-    member3Paid: "50 ₳",
+    member3Paid: "−50 ₳",
   },
 };
 
@@ -133,6 +133,7 @@ export function ExploreExtras({
 
   return (
     <div className="extras-stack">
+      <h1 className="sr-only">{copy.guideTitle}</h1>
       <section className="steps-strip" aria-label={stepsAria}>
         {steps.map((s) => (
           <div key={s.num} className="step-card">
@@ -240,7 +241,13 @@ export function ExploreExtras({
               {scenario === "slash" ? copy.sim.slashedLabel : sim.member3Paid}
             </div>
             <div className="field-hint">
-              {copy.sim.bondLeft}: <span className="mono">{sim.member3BondAfter}</span>
+              {scenario === "slash" ? (
+                <>
+                  {copy.sim.bondLeft}: <span className="mono">{sim.member3BondAfter}</span>
+                </>
+              ) : (
+                copy.sim.bondIntact
+              )}
             </div>
           </div>
           <div className="sim-actor">

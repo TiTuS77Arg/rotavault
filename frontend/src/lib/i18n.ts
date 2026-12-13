@@ -21,12 +21,14 @@ export function saveLang(lang: Lang): void {
 }
 
 const en = {
+  pageTitle: "RotaVault — Rotating Savings Circles on Cardano",
   brandSubtitle: "Rotating Savings Circles",
   nav: {
     explore: "Circles",
     vestings: "My Payouts",
     create: "Create Circle",
     guide: "How it Works",
+    circlesSrHeading: "Live savings circles",
   },
   header: {
     networkTitle: (net: string, kind: string) =>
@@ -148,6 +150,7 @@ const en = {
   detail: {
     back: "All Circles",
     copyInvite: "Copy Invite Link",
+    copyCircleLink: "Copy Circle Link",
     copied: "Copied ✓",
     copy: "Copy",
     verifyRules: "Verify protocol contracts",
@@ -205,6 +208,8 @@ const en = {
       leave: "Leave & Reclaim Bond",
       cancel: "Cancel Circle",
       contribute: (round: number, quota: string) => `Pay Round ${round} (${quota})`,
+      connectToContribute: (round: number, quota: string) =>
+        `Connect Wallet to Pay Round ${round} (${quota})`,
       disburse: (round: number) => `Send Round ${round} Payout`,
       connectToDisburse: (round: number) => `Connect Wallet to Send Round ${round} Payout`,
       claimExit: "Claim My Balance",
@@ -276,6 +281,11 @@ const en = {
         "Distributes every member's remaining deposit and refundable bond in a single atomic transaction.",
         "Returns the creator's vault deposit and burns the circle NFT permanently.",
       ],
+      contributeTitle: (round: number) => `Pay Round ${round} quota?`,
+      contributeBullets: (quota: string, round: number) => [
+        `Deposits ${quota} into the circle vault for Round ${round}.`,
+        "Keeps your refundable security bond untouched and moves the round closer to payout.",
+      ],
       cancelBtn: "Back",
       proceedBtn: "Confirm & Sign",
     },
@@ -305,6 +315,8 @@ const en = {
     modeCommunity: "Community Bond",
     modeCommunityDesc:
       "Lower upfront deposit (1× or more). Ideal for people who know each other; if a bond runs dry, the circle winds down safely.",
+    modeCommunityHint:
+      "Note: Partial bonds rely on social trust beyond the bond. Earlier payouts are irreversible, while remaining deposits unwind cleanly on insolvency.",
     modeFull: "Full Trustless",
     modeFullDesc:
       "Deposit covers every remaining round (N−1)×. Built for open groups of strangers with full default coverage.",
@@ -328,6 +340,8 @@ const en = {
     joinWindow: "Join window",
     units: { min: "minutes", hours: "hours", days: "days" },
     vestingToggle: "Gradual payout release (linear vesting)",
+    vestingHint:
+      "Both beneficiary and locker are set to the winner—vesting smooths payout release over time and cannot be clawed back by third parties.",
     vestingShare: (pct: number) => `Vested share: ${pct}% (${100 - pct}% instant)`,
     vestingDuration: "Vesting unlock duration",
     crossAssetToggle: "Cross-asset circle (ADA bond + native token pot)",
@@ -354,7 +368,8 @@ const en = {
     fixQuotaBtn: (ada: number) => `Use ${ada} ₳`,
     validation: {
       noSettings: "Protocol settings are still loading from Cardano.",
-      belowMinQuota: "Quota is below the protocol minimum.",
+      badMembers: "Enter a whole number of members between 2 and 12.",
+      belowMinQuota: (min: string) => `Quota is below the protocol minimum (${min}).`,
       minAdaQuota: (min: string) => `Minimum ADA quota is ${min}.`,
       minFee: (members: number, feePct: string, feeAmt: string, minAda: string, suggested: number) =>
         `With ${members} members at a ${feePct}% fee (${feeAmt}), the fee is below Cardano's ${minAda} minimum output. Set quota to at least ${suggested} ₳.`,
@@ -372,10 +387,16 @@ const en = {
     },
   },
   vestings: {
+    title: "Scheduled Payouts",
     cardTitle: "Scheduled Payout",
+    beneficiary: "Recipient",
     viewReceipt: "View receipt on Cardanoscan",
     mineOnly: (n: number) => `My payouts (${n})`,
     allProtocol: (n: number) => `All payouts (${n})`,
+    publicScopeNote:
+      "Showing active protocol payouts across live circles. Connect your wallet to filter and claim yours.",
+    partialWaitMin: (min: string) =>
+      `Wait until at least ${min} is unlocked (and at least ${min} remains, or full unlock) to stay above Cardano's minimum UTxO.`,
     emptyWallet:
       "You have no scheduled payouts right now. When you win a round with gradual release enabled, it will appear here.",
     emptyNoWallet:
@@ -452,6 +473,7 @@ const en = {
     feeTag: (pct: string) => `Fee ${pct}%`,
   },
   extras: {
+    guideTitle: "How RotaVault Works",
     sim: {
       eyebrow: "No wallet required · Interactive walkthrough",
       title: "See where every ADA goes in a 150 ₳ round",
@@ -471,7 +493,7 @@ const en = {
       slashedLabel: "0 ₳ paid · Slashed",
       treasuryNote: "Locked at circle creation",
       footnote:
-        "Simulation only — nothing is sent to Cardano. Matches exact on-chain integer arithmetic: fee = floor(150 × 200 / 10000) = 3 ₳.",
+        "Simulation only — nothing is sent to Cardano. Matches exact on-chain integer arithmetic: fee = floor(150 × 200 / 10000) = 3 ₳. Turn #1's +147 ₳ is gross round payout (+97 ₳ net after their own 50 ₳ quota).",
       scenarios: {
         normal: {
           tab: "Normal round",
@@ -489,7 +511,7 @@ const en = {
           tab: "30% Linear Vesting",
           headline: "102.90 ₳ paid immediately + 44.10 ₳ locked in dedicated linear_vesting.",
           detail:
-            "Anti-runaway protection for early winners: 30% unlocks block-by-block in RotaVault's isolated ContractsLibrary linear_vesting vault where both beneficiary and locker are the winner.",
+            "Smooths large payouts over time: 30% unlocks block-by-block in RotaVault's isolated ContractsLibrary linear_vesting vault where both beneficiary and locker belong exclusively to the winner.",
         },
       },
     },
@@ -543,16 +565,16 @@ const en = {
           a: "Your funds remain 100% accessible on Cardano. Every circle UTxO carries its complete state inline, CIP-33 reference scripts live on-chain, and every action (Contribute, SlashDefault, DisburseRound, LiquidateInsolvent, ClaimExit, SettleAllExits, and linear_vesting Claim) is permissionless via any CLI or wallet transaction builder.",
         },
         {
-          q: "Can an admin raise fees or freeze funds inside my active circle?",
-          a: "No. Protocol fee_bps is hard-capped at 10% on-chain, snapshotted immutably into each circle's datum at creation, and updated only via ContractsLibrary's delayed Propose/Apply flow. Settings Close and Burn are permanently disabled, and there is no admin override to spend circle funds.",
+          q: "Can an admin raise fees or alter rules inside my active circle?",
+          a: "Protocol fee_bps is hard-capped at 10% on-chain and snapshotted immutably into each circle at creation, and Settings Close/Burn are permanently disabled. Any Settings change requires ContractsLibrary's delayed Propose/Apply window. On Preprod a single deployer key controls Settings with a 5-minute delay; v2 snapshots settlement/vesting script hashes per circle and moves Mainnet governance to a 48–72h multisig/DAO.",
         },
         {
           q: "Why support Community Partial Bonds (Mode A) as well as Full Collateral (Mode B)?",
           a: "Requiring (N−1)× or N× upfront collateral defeats real-world rotating savings for friends and local groups who pool funds precisely because they lack lump-sum capital. Mode A lets trusted groups start with a 1× bond backed by deterministic LiquidateInsolvent wind-down, while Mode B serves trustless cohorts of strangers.",
         },
         {
-          q: "How do you stop an early winner from collecting the pot and disappearing?",
-          a: "Two on-chain defenses work together: (1) every missed round is automatically slashed from the defaulter's refundable bond by anyone; (2) creators can lock up to 80% of each round's payout in RotaVault's dedicated ContractsLibrary linear_vesting vault so payouts unlock gradually across remaining rounds.",
+          q: "How do you protect against missed payments and early-winner defaults?",
+          a: "Every missed round is slashed permissionlessly from the defaulter's refundable bond by anyone. For trustless groups of strangers, Mode B requires a full (N−1)× bond so every remaining round is covered on-chain. Optional linear_vesting (up to 80%) smooths payout delivery over time while keeping both beneficiary and locker assigned exclusively to the winner.",
         },
         {
           q: "Does RotaVault rely on price oracles, off-chain keepers, or a backend database?",
@@ -572,12 +594,14 @@ const en = {
 };
 
 const es: typeof en = {
+  pageTitle: "RotaVault — Círculos de Ahorro Rotativo en Cardano",
   brandSubtitle: "Rondas de ahorro en cadena",
   nav: {
     explore: "Círculos",
     vestings: "Mis pagos",
     create: "Crear círculo",
     guide: "Cómo funciona",
+    circlesSrHeading: "Círculos de ahorro en vivo",
   },
   header: {
     networkTitle: (net, kind) =>
@@ -700,6 +724,7 @@ const es: typeof en = {
   detail: {
     back: "Todos los círculos",
     copyInvite: "Copiar invitación",
+    copyCircleLink: "Copiar enlace",
     copied: "Copiado ✓",
     copy: "Copiar",
     verifyRules: "Verificar contratos del protocolo",
@@ -757,6 +782,8 @@ const es: typeof en = {
       leave: "Salir y recuperar garantía",
       cancel: "Cancelar círculo",
       contribute: (round, quota) => `Pagar Ronda ${round} (${quota})`,
+      connectToContribute: (round, quota) =>
+        `Conectar wallet para pagar Ronda ${round} (${quota})`,
       disburse: (round) => `Enviar premio Ronda ${round}`,
       connectToDisburse: (round) => `Conectar wallet para pagar Ronda ${round}`,
       claimExit: "Retirar mi saldo",
@@ -828,6 +855,11 @@ const es: typeof en = {
         "Distribuye las garantías y saldos pendientes de todos los miembros en una sola transacción atómica.",
         "Devuelve el depósito inicial del creador y quema el NFT del círculo.",
       ],
+      contributeTitle: (round) => `¿Pagar tu cuota de la Ronda ${round}?`,
+      contributeBullets: (quota, round) => [
+        `Deposita ${quota} en la bóveda del círculo para la Ronda ${round}.`,
+        "Mantiene tu garantía reembolsable intacta y acerca la ronda al cobro.",
+      ],
       cancelBtn: "Volver",
       proceedBtn: "Confirmar y firmar",
     },
@@ -857,6 +889,8 @@ const es: typeof en = {
     modeCommunity: "Garantía comunitaria",
     modeCommunityDesc:
       "Menor capital inmovilizado (1× o más). Ideal entre conocidos; si alguien agota su garantía, el círculo cierra en orden.",
+    modeCommunityHint:
+      "Nota: La garantía parcial requiere confianza grupal más allá del depósito. Los premios ya cobrados no se revierten, pero los fondos restantes cierran en orden ante insolvencia.",
     modeFull: "Cobertura total",
     modeFullDesc:
       "La garantía cubre todas las rondas restantes (N−1)×. Pensado para grupos abiertos entre desconocidos.",
@@ -880,6 +914,8 @@ const es: typeof en = {
     joinWindow: "Ventana de inscripción",
     units: { min: "minutos", hours: "horas", days: "días" },
     vestingToggle: "Liberación gradual del premio (vesting lineal)",
+    vestingHint:
+      "Tanto beneficiary como locker pertenecen al ganador: suaviza el cobro en el tiempo y ningún tercero puede confiscarlo.",
     vestingShare: (pct) => `Porción en tramos: ${pct}% (${100 - pct}% al instante)`,
     vestingDuration: "Duración del desbloqueo",
     crossAssetToggle: "Círculo multi-activo (garantía en ADA + pozo en token nativo)",
@@ -906,7 +942,8 @@ const es: typeof en = {
     fixQuotaBtn: (ada) => `Usar ${ada} ₳`,
     validation: {
       noSettings: "Todavía se están cargando los parámetros desde Cardano.",
-      belowMinQuota: "La cuota está por debajo del mínimo del protocolo.",
+      badMembers: "Ingresá un número entero de miembros entre 2 y 12.",
+      belowMinQuota: (min) => `La cuota está por debajo del mínimo del protocolo (${min}).`,
       minAdaQuota: (min) => `La cuota mínima en ADA es ${min}.`,
       minFee: (members, feePct, feeAmt, minAda, suggested) =>
         `Con ${members} miembros y ${feePct}% de comisión (${feeAmt}), el monto es menor al mínimo de salida de Cardano (${minAda}). Subí la cuota al menos a ${suggested} ₳.`,
@@ -924,10 +961,16 @@ const es: typeof en = {
     },
   },
   vestings: {
+    title: "Pagos programados",
     cardTitle: "Pago programado",
+    beneficiary: "Beneficiario",
     viewReceipt: "Ver comprobante en Cardanoscan",
     mineOnly: (n) => `Mis pagos (${n})`,
     allProtocol: (n) => `Todos (${n})`,
+    publicScopeNote:
+      "Mostrando todos los pagos activos del protocolo. Conectá tu wallet para filtrar y retirar los tuyos.",
+    partialWaitMin: (min) =>
+      `Esperá a que haya al menos ${min} liberado (y al menos ${min} pendiente, o el desbloqueo total) para cumplir el mínimo UTxO de Cardano.`,
     emptyWallet:
       "No tenés pagos programados pendientes. Cuando ganes una ronda con liberación gradual, aparecerá acá.",
     emptyNoWallet:
@@ -1004,6 +1047,7 @@ const es: typeof en = {
     feeTag: (pct) => `Comisión ${pct}%`,
   },
   extras: {
+    guideTitle: "Cómo funciona RotaVault",
     sim: {
       eyebrow: "Sin wallet · Recorrido interactivo",
       title: "Mirá a dónde va cada ADA en una ronda de 150 ₳",
@@ -1023,7 +1067,7 @@ const es: typeof en = {
       slashedLabel: "0 ₳ pagó · Descontado",
       treasuryNote: "Fijada al crear el círculo",
       footnote:
-        "Solo simulación — nada se envía a Cardano. Replica la aritmética entera exacta del validador: fee = floor(150 × 200 / 10000) = 3 ₳.",
+        "Solo simulación — nada se envía a Cardano. Replica la aritmética entera exacta del validador: fee = floor(150 × 200 / 10000) = 3 ₳. Los +147 ₳ del Turno #1 son cobro bruto (+97 ₳ netos tras su propia cuota de 50 ₳).",
       scenarios: {
         normal: {
           tab: "Ronda normal",
@@ -1041,7 +1085,7 @@ const es: typeof en = {
           tab: "30% Vesting lineal",
           headline: "102.90 ₳ al instante + 44.10 ₳ en la bóveda aislada de linear_vesting.",
           detail:
-            "Protección contra fuga de ganadores tempranos: el 30% se desbloquea bloque a bloque en nuestra instancia aislada de ContractsLibrary linear_vesting donde beneficiary y locker son el propio ganador.",
+            "Suaviza el cobro de premios grandes en el tiempo: el 30% se desbloquea bloque a bloque en nuestra instancia aislada de ContractsLibrary linear_vesting donde beneficiary y locker pertenecen exclusivamente al ganador.",
         },
       },
     },
@@ -1095,16 +1139,16 @@ const es: typeof en = {
           a: "Tus fondos siguen 100% accesibles en Cardano. Cada UTxO guarda su estado inline, los reference scripts CIP-33 viven en cadena y todas las acciones (Contribute, SlashDefault, DisburseRound, LiquidateInsolvent, ClaimExit, SettleAllExits y linear_vesting Claim) son permissionless desde cualquier CLI o builder.",
         },
         {
-          q: "¿Puede un administrador subir la comisión o congelar fondos de mi círculo activo?",
-          a: "No. El fee_bps tiene tope duro del 10% en el validador, queda congelado en el datum de cada círculo al crearse y solo cambia con el flujo demorado Propose/Apply de ContractsLibrary. Close y Burn de Settings están deshabilitados y no existe llave admin sobre fondos de círculos.",
+          q: "¿Puede un administrador subir la comisión o cambiar reglas de mi círculo activo?",
+          a: "El fee_bps tiene tope duro del 10% on-chain, queda congelado en el datum de cada círculo al crearse y Settings tiene Close/Burn deshabilitados. Cualquier cambio exige el flujo diferido Propose/Apply de ContractsLibrary. En Preprod una sola clave administra Settings con 5 min de demora; en v2 los hashes de settlement/vesting quedan congelados por círculo y Mainnet operará con multisig/DAO y demora de 48–72 h.",
         },
         {
           q: "¿Por qué ofrecer Garantía Comunitaria (Modo A) además de Cobertura Total (Modo B)?",
           a: "Exigir (N−1)× o N× de colateral bloqueado anula el ahorro rotativo real entre amigos o comunidades que justamente arman rondas por no tener ese capital junto. El Modo A permite arrancar con 1× respaldado por cierre determinista LiquidateInsolvent, mientras el Modo B cubre grupos abiertos de desconocidos.",
         },
         {
-          q: "¿Cómo evitan que un ganador temprano cobre el pozo y desaparezca?",
-          a: "Dos defensas on-chain combinadas: (1) cada cuota impaga se descuenta automáticamente de la garantía del moroso por cualquiera; (2) el creador puede enviar hasta 80% del premio a la bóveda dedicada de ContractsLibrary linear_vesting para que se libere gradualmente.",
+          q: "¿Cómo protegen frente a cuotas impagas y abandono de ganadores tempranos?",
+          a: "Cada cuota vencida se descuenta sin permisos de la garantía del moroso. Para grupos abiertos de desconocidos, el Modo B exige garantía total (N−1)× cubriendo todas las rondas restantes on-chain. El vesting lineal opcional (hasta 80%) suaviza la entrega del premio en el tiempo manteniendo beneficiary y locker exclusivamente bajo control del ganador.",
         },
         {
           q: "¿RotaVault depende de oráculos de precio, keepers o una base de datos central?",
