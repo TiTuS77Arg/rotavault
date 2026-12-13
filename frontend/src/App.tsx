@@ -13,6 +13,7 @@ import {
 import { CircleCard } from "./components/CircleCard";
 import { CircleDetail } from "./components/CircleDetail";
 import { CreateCircleForm, type CreateCircleDraft } from "./components/CreateCircleForm";
+import { ExploreExtras } from "./components/ExploreExtras";
 import { Footer } from "./components/Footer";
 import { Header, type HealthState } from "./components/Header";
 import {
@@ -887,6 +888,12 @@ export function App() {
                 ))}
               </div>
             )}
+
+            <ExploreExtras
+              explorer={exp}
+              onOpenContracts={() => setContractsModalOpen(true)}
+              copy={t.extras}
+            />
           </>
         )}
 

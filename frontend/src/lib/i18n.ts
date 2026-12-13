@@ -430,8 +430,122 @@ const en = {
     verifiedContracts: "Verified Contracts & Fee",
     faucet: "Preprod Faucet",
     github: "GitHub",
-    powered: "Built on Cardano Plutus V3 · IOG ContractsLibrary v0.2.0",
+    powered: "Preprod Testnet · Unaudited · Cardano Plutus V3 · IOG ContractsLibrary v0.2.0",
     feeTag: (pct: string) => `Fee ${pct}%`,
+  },
+  extras: {
+    sim: {
+      eyebrow: "No wallet required · Interactive walkthrough",
+      title: "See where every ADA goes in a 150 ₳ round",
+      subtitle:
+        "3 members × 50 ₳ quota (50 ₳ refundable bond each, 2.00% protocol fee). Switch scenarios to inspect exact on-chain settlement math.",
+      barAria: "Round payout distribution",
+      instant: "Winner (instant)",
+      vested: "Winner (linear vesting)",
+      vestedShort: "vested",
+      fee: "Protocol fee",
+      member1: "Turn #1 · Winner",
+      member2: "Turn #2 · Paid on time",
+      member3: "Turn #3 · Peer",
+      treasury: "Protocol Treasury",
+      bondIntact: "Bond untouched: 50 ₳",
+      bondLeft: "Bond left",
+      slashedLabel: "0 ₳ paid · Slashed",
+      treasuryNote: "Locked at circle creation",
+      footnote:
+        "Simulation only — nothing is sent to Cardano. Matches exact on-chain integer arithmetic: fee = floor(150 × 200 / 10000) = 3 ₳.",
+      scenarios: {
+        normal: {
+          tab: "Normal round",
+          headline: "All 3 members pay 50 ₳ → winner collects 147 ₳ immediately.",
+          detail:
+            "Once the third quota arrives, anyone can trigger withdraw-0 DisburseRound. All three 50 ₳ security bonds stay intact.",
+        },
+        slash: {
+          tab: "Missed payment (Auto-slash)",
+          headline: "Member #3 misses the deadline → bond covers their 50 ₳ automatically.",
+          detail:
+            "Anyone triggers permissionless SlashDefault after the round deadline. The validator deducts 50 ₳ from Member #3's bond—Turn #1 still receives the full 147 ₳ on schedule.",
+        },
+        vesting: {
+          tab: "30% Linear Vesting",
+          headline: "102.90 ₳ paid immediately + 44.10 ₳ locked in dedicated linear_vesting.",
+          detail:
+            "Anti-runaway protection for early winners: 30% unlocks block-by-block in RotaVault's isolated ContractsLibrary linear_vesting vault where both beneficiary and locker are the winner.",
+        },
+      },
+    },
+    proofs: {
+      eyebrow: "Auditable on-chain evidence",
+      title: "Verified live on Cardano Preprod",
+      subtitle:
+        "Every core state transition—including permissionless default slashing, insolvent wind-down, vesting, NFT burning, and Plutus V3 attack refusals—was executed multi-wallet on live Preprod.",
+      metricsBadge: "48 Aiken tests · 31 attacks · 147 checks",
+      viewContracts: "Contract Addresses",
+      groups: {
+        slashComplete: {
+          title: "Default Slash → Complete → Burn",
+          badge: "Confirmed",
+          desc: "Missed round covered from bond, withdraw-0 payout, final settlement, and thread NFT burned.",
+        },
+        insolvency: {
+          title: "Partial-Bond Insolvency Wind-Down",
+          badge: "WindingDown",
+          desc: "Exhausted bond triggers permissionless LiquidateInsolvent so honest savers recover every remaining lovelace.",
+        },
+        liveVesting: {
+          title: "Live 7-Day Vesting & Cancel Refund",
+          badge: "Live Stream",
+          desc: "29.40 ₳ currently streaming on RotaVault's isolated linear_vesting address plus empty-circle cancel burn.",
+        },
+      },
+      attacksTitle: "Live Preprod Attacks Refused",
+      attacksBadge: "PlutusFailure",
+      attacksDesc:
+        "Forged transactions submitted directly against our deployed Preprod validators were rejected by Plutus V3 evaluation before reaching a block:",
+      attacks: [
+        {
+          name: "premature_slash_default",
+          reason: "Spend[0] refused SlashDefault before round_deadline_ms.",
+        },
+        {
+          name: "unauthorized_double_contribute",
+          reason: "Spend[1] refused duplicate Contribute on an already-covered turn.",
+        },
+      ],
+    },
+    faq: {
+      eyebrow: "Radical transparency",
+      title: "Security & tough questions",
+      subtitle:
+        "Straight answers about custody, failure modes, governance boundaries, and audit status.",
+      items: [
+        {
+          q: "What happens if the RotaVault website disappears tomorrow?",
+          a: "Your funds remain 100% accessible on Cardano. Every circle UTxO carries its complete state inline, CIP-33 reference scripts live on-chain, and every action (Contribute, SlashDefault, DisburseRound, LiquidateInsolvent, ClaimExit, SettleAllExits, and linear_vesting Claim) is permissionless via any CLI or wallet transaction builder.",
+        },
+        {
+          q: "Can an admin raise fees or freeze funds inside my active circle?",
+          a: "No. Protocol fee_bps is hard-capped at 10% on-chain, snapshotted immutably into each circle's datum at creation, and updated only via ContractsLibrary's delayed Propose/Apply flow. Settings Close and Burn are permanently disabled, and there is no admin override to spend circle funds.",
+        },
+        {
+          q: "Why support Community Partial Bonds (Mode A) as well as Full Collateral (Mode B)?",
+          a: "Requiring (N−1)× or N× upfront collateral defeats real-world rotating savings for friends and local groups who pool funds precisely because they lack lump-sum capital. Mode A lets trusted groups start with a 1× bond backed by deterministic LiquidateInsolvent wind-down, while Mode B serves trustless cohorts of strangers.",
+        },
+        {
+          q: "How do you stop an early winner from collecting the pot and disappearing?",
+          a: "Two on-chain defenses work together: (1) every missed round is automatically slashed from the defaulter's refundable bond by anyone; (2) creators can lock up to 80% of each round's payout in RotaVault's dedicated ContractsLibrary linear_vesting vault so payouts unlock gradually across remaining rounds.",
+        },
+        {
+          q: "Does RotaVault rely on price oracles, off-chain keepers, or a backend database?",
+          a: "No price oracles, no backend server, and no centralized keeper. Even cross-asset circles (ADA bond + stablecoin pot) use a fixed slash_per_quota agreed at creation, and anyone—participant or third party—can trigger overdue slashing, round payouts, or final exits.",
+        },
+        {
+          q: "Are these contracts audited for Cardano Mainnet?",
+          a: "Not yet. RotaVault has 48 Aiken tests (31 explicit attack rejections + 100-iteration fuzz conservation), Yaci DevKit end-to-end tests, and 20+ live Preprod transactions, but it has not undergone an independent third-party audit. This deployment is strictly Cardano Preprod testnet with test funds only.",
+        },
+      ],
+    },
   },
   errorBoundary: {
     title: "Something went wrong rendering RotaVault.",
@@ -850,8 +964,122 @@ const es: typeof en = {
     verifiedContracts: "Contratos verificados y comisión",
     faucet: "Faucet Preprod",
     github: "GitHub",
-    powered: "Construido en Cardano Plutus V3 · IOG ContractsLibrary v0.2.0",
+    powered: "Preprod Testnet · Sin auditar · Cardano Plutus V3 · IOG ContractsLibrary v0.2.0",
     feeTag: (pct) => `Comisión ${pct}%`,
+  },
+  extras: {
+    sim: {
+      eyebrow: "Sin wallet · Recorrido interactivo",
+      title: "Mirá a dónde va cada ADA en una ronda de 150 ₳",
+      subtitle:
+        "3 miembros × 50 ₳ de cuota (50 ₳ de garantía reembolsable cada uno, comisión 2.00%). Alterná escenarios para ver la aritmética exacta on-chain.",
+      barAria: "Distribución del pozo de la ronda",
+      instant: "Ganador (al instante)",
+      vested: "Ganador (vesting lineal)",
+      vestedShort: "en tramos",
+      fee: "Comisión protocolo",
+      member1: "Turno #1 · Ganador",
+      member2: "Turno #2 · Pagó a tiempo",
+      member3: "Turno #3 · Participante",
+      treasury: "Tesorería del protocolo",
+      bondIntact: "Garantía intacta: 50 ₳",
+      bondLeft: "Garantía restante",
+      slashedLabel: "0 ₳ pagó · Descontado",
+      treasuryNote: "Fijada al crear el círculo",
+      footnote:
+        "Solo simulación — nada se envía a Cardano. Replica la aritmética entera exacta del validador: fee = floor(150 × 200 / 10000) = 3 ₳.",
+      scenarios: {
+        normal: {
+          tab: "Ronda normal",
+          headline: "Los 3 miembros pagan 50 ₳ → el ganador recibe 147 ₳ al instante.",
+          detail:
+            "Apenas entra la tercera cuota, cualquiera dispara DisburseRound (withdraw-0). Las tres garantías de 50 ₳ quedan intactas.",
+        },
+        slash: {
+          tab: "Mora cubierta (Slash)",
+          headline: "El Miembro #3 vence sin pagar → su garantía cubre los 50 ₳ automáticamente.",
+          detail:
+            "Cualquier persona ejecuta SlashDefault sin permisos tras el vencimiento. El contrato descuenta 50 ₳ de la garantía del moroso y el Turno #1 cobra los 147 ₳ completos a tiempo.",
+        },
+        vesting: {
+          tab: "30% Vesting lineal",
+          headline: "102.90 ₳ al instante + 44.10 ₳ en la bóveda aislada de linear_vesting.",
+          detail:
+            "Protección contra fuga de ganadores tempranos: el 30% se desbloquea bloque a bloque en nuestra instancia aislada de ContractsLibrary linear_vesting donde beneficiary y locker son el propio ganador.",
+        },
+      },
+    },
+    proofs: {
+      eyebrow: "Evidencia auditable en cadena",
+      title: "Verificado en vivo en Cardano Preprod",
+      subtitle:
+        "Todas las transiciones críticas —slash por mora, cierre por insolvencia, vesting lineal, quema de NFT y rechazos de ataques Plutus V3— se ejecutaron con múltiples wallets en Preprod.",
+      metricsBadge: "48 tests Aiken · 31 ataques · 147 checks",
+      viewContracts: "Direcciones de contratos",
+      groups: {
+        slashComplete: {
+          title: "Slash por mora → Cierre → Quema NFT",
+          badge: "Confirmado",
+          desc: "Cuota impaga cubierta desde garantía, desembolso withdraw-0, liquidación final y quema del thread NFT.",
+        },
+        insolvency: {
+          title: "Cierre seguro por insolvencia (Modo A)",
+          badge: "WindingDown",
+          desc: "Al agotarse una garantía, LiquidateInsolvent devuelve aportes y garantías restantes a los miembros honestos.",
+        },
+        liveVesting: {
+          title: "Vesting de 7 días activo y cancelación",
+          badge: "En curso",
+          desc: "29.40 ₳ liberándose en nuestra dirección aislada de linear_vesting más cancelación con devolución de depósito.",
+        },
+      },
+      attacksTitle: "Ataques rechazados en vivo en Preprod",
+      attacksBadge: "PlutusFailure",
+      attacksDesc:
+        "Transacciones maliciosas enviadas contra nuestros validadores desplegados en Preprod fueron rechazadas por Plutus V3 antes de entrar a un bloque:",
+      attacks: [
+        {
+          name: "premature_slash_default",
+          reason: "Spend[0] rechazó SlashDefault antes de vencer round_deadline_ms.",
+        },
+        {
+          name: "unauthorized_double_contribute",
+          reason: "Spend[1] rechazó un Contribute duplicado sobre un turno ya cubierto.",
+        },
+      ],
+    },
+    faq: {
+      eyebrow: "Transparencia radical",
+      title: "Seguridad y preguntas incómodas",
+      subtitle:
+        "Respuestas directas sobre custodia, casos límite, gobernanza y estado de auditoría.",
+      items: [
+        {
+          q: "¿Qué pasa si la web de RotaVault desaparece mañana?",
+          a: "Tus fondos siguen 100% accesibles en Cardano. Cada UTxO guarda su estado inline, los reference scripts CIP-33 viven en cadena y todas las acciones (Contribute, SlashDefault, DisburseRound, LiquidateInsolvent, ClaimExit, SettleAllExits y linear_vesting Claim) son permissionless desde cualquier CLI o builder.",
+        },
+        {
+          q: "¿Puede un administrador subir la comisión o congelar fondos de mi círculo activo?",
+          a: "No. El fee_bps tiene tope duro del 10% en el validador, queda congelado en el datum de cada círculo al crearse y solo cambia con el flujo demorado Propose/Apply de ContractsLibrary. Close y Burn de Settings están deshabilitados y no existe llave admin sobre fondos de círculos.",
+        },
+        {
+          q: "¿Por qué ofrecer Garantía Comunitaria (Modo A) además de Cobertura Total (Modo B)?",
+          a: "Exigir (N−1)× o N× de colateral bloqueado anula el ahorro rotativo real entre amigos o comunidades que justamente arman rondas por no tener ese capital junto. El Modo A permite arrancar con 1× respaldado por cierre determinista LiquidateInsolvent, mientras el Modo B cubre grupos abiertos de desconocidos.",
+        },
+        {
+          q: "¿Cómo evitan que un ganador temprano cobre el pozo y desaparezca?",
+          a: "Dos defensas on-chain combinadas: (1) cada cuota impaga se descuenta automáticamente de la garantía del moroso por cualquiera; (2) el creador puede enviar hasta 80% del premio a la bóveda dedicada de ContractsLibrary linear_vesting para que se libere gradualmente.",
+        },
+        {
+          q: "¿RotaVault depende de oráculos de precio, keepers o una base de datos central?",
+          a: "Cero oráculos, cero backend y cero keeper centralizado. Incluso los círculos multi-activo (garantía en ADA + pozo en stablecoin) fijan slash_per_quota al crearse, y cualquier wallet puede ejecutar slash, desembolsos o salidas.",
+        },
+        {
+          q: "¿Los contratos están auditados para Cardano Mainnet?",
+          a: "Todavía no. RotaVault pasa 48 tests en Aiken (31 ataques explícitos + fuzzing de 100 iteraciones), E2E en Yaci DevKit y 20+ TXs en Preprod, pero requiere auditoría externa independiente antes de Mainnet. Este despliegue es exclusivamente en Cardano Preprod con fondos de prueba.",
+        },
+      ],
+    },
   },
   errorBoundary: {
     title: "Ocurrió un error inesperado al mostrar RotaVault.",
