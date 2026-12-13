@@ -23,6 +23,13 @@ const UNIT_MS: Record<TimeUnit, number> = {
   days: 86_400_000,
 };
 
+const ROUND_PRESETS: { id: string; val: string; unit: TimeUnit }[] = [
+  { id: "10m", val: "10", unit: "min" },
+  { id: "1d", val: "1", unit: "days" },
+  { id: "7d", val: "7", unit: "days" },
+  { id: "30d", val: "30", unit: "days" },
+];
+
 export type CreateCircleDraft = {
   targetMembers: number;
   potAsset: { policyId: string; assetNameHex: string };
@@ -80,6 +87,7 @@ export function CreateCircleForm({
   const [rawHexMode, setRawHexMode] = useState(false);
   const [potAssetHexRaw, setPotAssetHexRaw] = useState("");
   const [slashAda, setSlashAda] = useState("50");
+  const [advOpen, setAdvOpen] = useState(false);
 
   const applyTemplate = (id: string) => {
     setActiveTemplate(id);
@@ -158,15 +166,20 @@ export function CreateCircleForm({
 
   const roundMs = Math.round((Number(roundVal) || 0) * UNIT_MS[roundUnit]);
   const joinMs = Math.round((Number(joinVal) || 0) * UNIT_MS[joinUnit]);
-  const vestingMs = effectiveVestingPct > 0
-    ? Math.round((Number(vestingVal) || 0) * UNIT_MS[vestingUnit])
-    : 0;
+  const vestingMs =
+    effectiveVestingPct > 0
+      ? Math.round((Number(vestingVal) || 0) * UNIT_MS[vestingUnit])
+      : 0;
 
-  const validation = useMemo((): { message: string; suggestedAda?: number } | null => {
+  const validation = useMemo((): {
+    message: string;
+    suggestedAda?: number;
+    isAdvanced?: boolean;
+  } | null => {
     const v = copy.validation;
     if (!settings) return { message: v.noSettings };
     if (bondMultiplier < 1 || (mode === "community" && bondMultiplier > maxMultiplier)) {
-      return { message: v.badBondMult(maxMultiplier) };
+      return { message: v.badBondMult(maxMultiplier), isAdvanced: true };
     }
     if (parsedQuota < settings.datum.current.minQuota) return { message: v.belowMinQuota };
     if (!crossAsset) {
@@ -187,26 +200,26 @@ export function CreateCircleForm({
         };
       }
       if (effectiveVestingPct > 0 && previewSplit.vested < minOutputAda) {
-        return { message: v.minVested(formatAda(minOutputAda)) };
+        return { message: v.minVested(formatAda(minOutputAda)), isAdvanced: true };
       }
       if (previewSplit.instant < minOutputAda) {
         return { message: v.minInstant(formatAda(minOutputAda)) };
       }
     } else {
       if (!/^[0-9a-fA-F]{56}$/.test(potPolicyId.trim())) {
-        return { message: v.badPolicy };
+        return { message: v.badPolicy, isAdvanced: true };
       }
       if (!/^[0-9a-fA-F]{0,64}$/.test(resolvedHex)) {
-        return { message: v.badAssetName };
+        return { message: v.badAssetName, isAdvanced: true };
       }
       if (parsedSlash < minOutputAda) {
-        return { message: v.minSlash(formatAda(minOutputAda)) };
+        return { message: v.minSlash(formatAda(minOutputAda)), isAdvanced: true };
       }
     }
     if (roundMs <= 0) return { message: v.badRound };
-    if (joinMs < 3 * 60_000) return { message: v.badJoin };
+    if (joinMs < 3 * 60_000) return { message: v.badJoin, isAdvanced: true };
     if (effectiveVestingPct > 0 && vestingMs <= 0) {
-      return { message: v.badVestingDur };
+      return { message: v.badVestingDur, isAdvanced: true };
     }
     return null;
   }, [
@@ -236,7 +249,6 @@ export function CreateCircleForm({
     setActiveTemplate("");
     const clamped = Math.min(12, Math.max(2, Number(raw) || 2));
     setTargetMembers(clamped);
-    // Keep bondMultiplier synced in full mode and strictly inside [1, members - 1] in community mode.
     setBondMultiplier((prev) =>
       mode === "full" ? clamped - 1 : Math.min(Math.max(1, prev), clamped - 1),
     );
@@ -248,7 +260,11 @@ export function CreateCircleForm({
       onConnectWallet();
       return;
     }
-    if (validation || wrongNetwork || busy) return;
+    if (validation) {
+      if (validation.isAdvanced) setAdvOpen(true);
+      return;
+    }
+    if (wrongNetwork || busy) return;
     void onSubmit({
       targetMembers,
       potAsset: crossAsset
@@ -268,6 +284,15 @@ export function CreateCircleForm({
 
   const fmtPot = (qty: bigint) =>
     crossAsset ? formatUnits(qty, tokenUnitLabel) : formatAda(qty);
+
+  const advSummaryParts: string[] = [];
+  if (effectiveVestingPct > 0) {
+    advSummaryParts.push(`${effectiveVestingPct}% ${copy.vestedLabel}`);
+  } else {
+    advSummaryParts.push(copy.instantPayoutShort);
+  }
+  if (crossAsset) advSummaryParts.push(copy.customTokenShort);
+  if (joinMs > 0) advSummaryParts.push(`${copy.joinWindowShort} ${formatDuration(joinMs, lang)}`);
 
   return (
     <form className="create-layout" onSubmit={handleSubmit}>
@@ -293,37 +318,6 @@ export function CreateCircleForm({
                 <span>{tpl.meta}</span>
               </button>
             ))}
-          </div>
-        </div>
-
-        <div>
-          <div className="field-section-label">{copy.modeLabel}</div>
-          <div className="mode-grid">
-            <button
-              type="button"
-              className={`mode-card ${mode === "community" ? "active" : ""}`}
-              aria-pressed={mode === "community"}
-              onClick={() => {
-                setActiveTemplate("");
-                setMode("community");
-              }}
-            >
-              <strong>{copy.modeCommunity}</strong>
-              <span>{copy.modeCommunityDesc}</span>
-            </button>
-            <button
-              type="button"
-              className={`mode-card ${mode === "full" ? "active" : ""}`}
-              aria-pressed={mode === "full"}
-              onClick={() => {
-                setActiveTemplate("");
-                setMode("full");
-                setBondMultiplier(maxMultiplier);
-              }}
-            >
-              <strong>{copy.modeFull}</strong>
-              <span>{copy.modeFullDesc}</span>
-            </button>
           </div>
         </div>
 
@@ -356,139 +350,145 @@ export function CreateCircleForm({
           </div>
 
           <div className="field full">
-            <label htmlFor="rv-bond">
-              {mode === "community" ? copy.bondMult : copy.bondMultFull}
-            </label>
-            {mode === "community" ? (
-              <input
-                id="rv-bond"
-                type="number"
-                min={1}
-                max={maxMultiplier}
-                value={bondMultiplier}
-                onChange={(e) => {
-                  setActiveTemplate("");
-                  const next = Math.min(maxMultiplier, Math.max(1, Number(e.target.value) || 1));
-                  setBondMultiplier(next);
-                }}
-              />
-            ) : (
-              <input
-                id="rv-bond"
-                type="text"
-                disabled
-                value={copy.bondMultFullVal(effectiveMultiplier)}
-              />
-            )}
-          </div>
-
-          <div className="field">
             <label htmlFor="rv-round-val">{copy.roundDuration}</label>
-            <div className="input-group">
-              <input
-                id="rv-round-val"
-                type="number"
-                min={1}
-                value={roundVal}
-                onChange={(e) => {
-                  setActiveTemplate("");
-                  setRoundVal(e.target.value);
-                }}
-              />
-              <select
-                aria-label={`${copy.roundDuration} unit`}
-                value={roundUnit}
-                onChange={(e) => {
-                  setActiveTemplate("");
-                  setRoundUnit(e.target.value as TimeUnit);
-                }}
-              >
-                <option value="min">{copy.units.min}</option>
-                <option value="hours">{copy.units.hours}</option>
-                <option value="days">{copy.units.days}</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="field">
-            <label htmlFor="rv-join-val">{copy.joinWindow}</label>
-            <div className="input-group">
-              <input
-                id="rv-join-val"
-                type="number"
-                min={joinUnit === "min" ? 3 : 1}
-                value={joinVal}
-                onChange={(e) => {
-                  setActiveTemplate("");
-                  setJoinVal(e.target.value);
-                }}
-              />
-              <select
-                aria-label={`${copy.joinWindow} unit`}
-                value={joinUnit}
-                onChange={(e) => {
-                  setActiveTemplate("");
-                  setJoinUnit(e.target.value as TimeUnit);
-                }}
-              >
-                <option value="min">{copy.units.min}</option>
-                <option value="hours">{copy.units.hours}</option>
-                <option value="days">{copy.units.days}</option>
-              </select>
+            <div className="freq-row">
+              <div className="freq-chips">
+                {ROUND_PRESETS.map((p) => {
+                  const active = roundVal === p.val && roundUnit === p.unit;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`chip ${active ? "active" : ""}`}
+                      onClick={() => {
+                        setActiveTemplate("");
+                        setRoundVal(p.val);
+                        setRoundUnit(p.unit);
+                      }}
+                    >
+                      {copy.freqPresets[p.id as keyof typeof copy.freqPresets]}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="input-group freq-custom">
+                <input
+                  id="rv-round-val"
+                  type="number"
+                  min={1}
+                  value={roundVal}
+                  onChange={(e) => {
+                    setActiveTemplate("");
+                    setRoundVal(e.target.value);
+                  }}
+                />
+                <select
+                  aria-label={`${copy.roundDuration} unit`}
+                  value={roundUnit}
+                  onChange={(e) => {
+                    setActiveTemplate("");
+                    setRoundUnit(e.target.value as TimeUnit);
+                  }}
+                >
+                  <option value="min">{copy.units.min}</option>
+                  <option value="hours">{copy.units.hours}</option>
+                  <option value="days">{copy.units.days}</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="toggle-panel">
-          <label className="check-row" htmlFor="rv-vest-toggle">
-            <input
-              id="rv-vest-toggle"
-              type="checkbox"
-              checked={vestingEnabled}
-              onChange={(e) => {
+        <div>
+          <div className="field-section-label">{copy.modeLabel}</div>
+          <div className="mode-grid">
+            <button
+              type="button"
+              className={`mode-card ${mode === "community" ? "active" : ""}`}
+              aria-pressed={mode === "community"}
+              onClick={() => {
                 setActiveTemplate("");
-                setVestingEnabled(e.target.checked);
-                if (e.target.checked && vestingPct === 0) setVestingPct(30);
+                setMode("community");
+                setBondMultiplier(1);
               }}
-            />
-            <span>{copy.vestingToggle}</span>
-          </label>
-          {vestingEnabled && (
-            <div className="form-grid" style={{ marginTop: 12 }}>
+            >
+              <strong>{copy.modeCommunity}</strong>
+              <span>{copy.modeCommunityDesc}</span>
+            </button>
+            <button
+              type="button"
+              className={`mode-card ${mode === "full" ? "active" : ""}`}
+              aria-pressed={mode === "full"}
+              onClick={() => {
+                setActiveTemplate("");
+                setMode("full");
+                setBondMultiplier(maxMultiplier);
+              }}
+            >
+              <strong>{copy.modeFull}</strong>
+              <span>{copy.modeFullDesc}</span>
+            </button>
+          </div>
+        </div>
+
+        <details
+          className="adv-panel"
+          open={advOpen || Boolean(validation?.isAdvanced)}
+          onToggle={(e) => setAdvOpen((e.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary>
+            <span>{copy.advancedTitle}</span>
+            <span className="adv-summary-meta">{advSummaryParts.join(" · ")}</span>
+          </summary>
+
+          <div className="adv-body">
+            <div className="form-grid">
               <div className="field">
-                <label htmlFor="rv-vest-pct">{copy.vestingShare(vestingPct)}</label>
-                <input
-                  id="rv-vest-pct"
-                  type="range"
-                  min={5}
-                  max={80}
-                  step={5}
-                  value={vestingPct}
-                  onChange={(e) => {
-                    setActiveTemplate("");
-                    setVestingPct(Number(e.target.value));
-                  }}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="rv-vest-val">{copy.vestingDuration}</label>
-                <div className="input-group">
+                <label htmlFor="rv-bond">
+                  {mode === "community" ? copy.bondMult : copy.bondMultFull}
+                </label>
+                {mode === "community" ? (
                   <input
-                    id="rv-vest-val"
+                    id="rv-bond"
                     type="number"
                     min={1}
-                    value={vestingVal}
+                    max={maxMultiplier}
+                    value={bondMultiplier}
                     onChange={(e) => {
                       setActiveTemplate("");
-                      setVestingVal(e.target.value);
+                      const next = Math.min(maxMultiplier, Math.max(1, Number(e.target.value) || 1));
+                      setBondMultiplier(next);
+                    }}
+                  />
+                ) : (
+                  <input
+                    id="rv-bond"
+                    type="text"
+                    disabled
+                    value={copy.bondMultFullVal(effectiveMultiplier)}
+                  />
+                )}
+              </div>
+
+              <div className="field">
+                <label htmlFor="rv-join-val">{copy.joinWindow}</label>
+                <div className="input-group">
+                  <input
+                    id="rv-join-val"
+                    type="number"
+                    min={joinUnit === "min" ? 3 : 1}
+                    value={joinVal}
+                    onChange={(e) => {
+                      setActiveTemplate("");
+                      setJoinVal(e.target.value);
                     }}
                   />
                   <select
-                    aria-label={`${copy.vestingDuration} unit`}
-                    value={vestingUnit}
+                    aria-label={`${copy.joinWindow} unit`}
+                    value={joinUnit}
                     onChange={(e) => {
                       setActiveTemplate("");
-                      setVestingUnit(e.target.value as TimeUnit);
+                      setJoinUnit(e.target.value as TimeUnit);
                     }}
                   >
                     <option value="min">{copy.units.min}</option>
@@ -498,82 +498,144 @@ export function CreateCircleForm({
                 </div>
               </div>
             </div>
-          )}
-        </div>
 
-        <div className="toggle-panel">
-          <label className="check-row" htmlFor="rv-cross-toggle">
-            <input
-              id="rv-cross-toggle"
-              type="checkbox"
-              checked={crossAsset}
-              onChange={(e) => {
-                setActiveTemplate("");
-                setCrossAsset(e.target.checked);
-              }}
-            />
-            <span>{copy.crossAssetToggle}</span>
-          </label>
-          {crossAsset && (
-            <div className="form-grid" style={{ marginTop: 12 }}>
-              <p className="muted field full" style={{ margin: 0, fontSize: 12.5 }}>
-                {copy.crossAssetNote}
-              </p>
-              <div className="field full">
-                <label htmlFor="rv-policy">{copy.policyId}</label>
+            <div className="toggle-panel">
+              <label className="check-row" htmlFor="rv-vest-toggle">
                 <input
-                  id="rv-policy"
-                  value={potPolicyId}
-                  onChange={(e) => setPotPolicyId(e.target.value)}
-                  placeholder="56-character policy hash…"
+                  id="rv-vest-toggle"
+                  type="checkbox"
+                  checked={vestingEnabled}
+                  onChange={(e) => {
+                    setActiveTemplate("");
+                    setVestingEnabled(e.target.checked);
+                    if (e.target.checked && vestingPct === 0) setVestingPct(30);
+                  }}
                 />
-              </div>
-              <div className="field">
-                <label htmlFor="rv-asset-name">
-                  {rawHexMode ? copy.assetNameHex : copy.assetNameAscii}
-                </label>
-                {rawHexMode ? (
-                  <input
-                    id="rv-asset-name"
-                    value={potAssetHexRaw}
-                    onChange={(e) => setPotAssetHexRaw(e.target.value)}
-                    placeholder="745553444d"
-                  />
-                ) : (
-                  <>
+                <span>{copy.vestingToggle}</span>
+              </label>
+              {vestingEnabled && (
+                <div className="form-grid" style={{ marginTop: 12 }}>
+                  <div className="field">
+                    <label htmlFor="rv-vest-pct">{copy.vestingShare(vestingPct)}</label>
                     <input
-                      id="rv-asset-name"
-                      value={potAssetLabel}
-                      onChange={(e) => setPotAssetLabel(e.target.value)}
-                      placeholder="tUSDM"
+                      id="rv-vest-pct"
+                      type="range"
+                      min={5}
+                      max={80}
+                      step={5}
+                      value={vestingPct}
+                      onChange={(e) => {
+                        setActiveTemplate("");
+                        setVestingPct(Number(e.target.value));
+                      }}
                     />
-                    <span className="hint mono">{copy.hexPreview(resolvedHex)}</span>
-                  </>
-                )}
-                <label className="check-row check-row-sm" htmlFor="rv-raw-hex">
-                  <input
-                    id="rv-raw-hex"
-                    type="checkbox"
-                    checked={rawHexMode}
-                    onChange={(e) => setRawHexMode(e.target.checked)}
-                  />
-                  <span>{copy.useRawHex}</span>
-                </label>
-              </div>
-              <div className="field">
-                <label htmlFor="rv-slash">{copy.slashAda}</label>
-                <input
-                  id="rv-slash"
-                  type="number"
-                  min={2}
-                  step="1"
-                  value={slashAda}
-                  onChange={(e) => setSlashAda(e.target.value)}
-                />
-              </div>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="rv-vest-val">{copy.vestingDuration}</label>
+                    <div className="input-group">
+                      <input
+                        id="rv-vest-val"
+                        type="number"
+                        min={1}
+                        value={vestingVal}
+                        onChange={(e) => {
+                          setActiveTemplate("");
+                          setVestingVal(e.target.value);
+                        }}
+                      />
+                      <select
+                        aria-label={`${copy.vestingDuration} unit`}
+                        value={vestingUnit}
+                        onChange={(e) => {
+                          setActiveTemplate("");
+                          setVestingUnit(e.target.value as TimeUnit);
+                        }}
+                      >
+                        <option value="min">{copy.units.min}</option>
+                        <option value="hours">{copy.units.hours}</option>
+                        <option value="days">{copy.units.days}</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+
+            <div className="toggle-panel">
+              <label className="check-row" htmlFor="rv-cross-toggle">
+                <input
+                  id="rv-cross-toggle"
+                  type="checkbox"
+                  checked={crossAsset}
+                  onChange={(e) => {
+                    setActiveTemplate("");
+                    setCrossAsset(e.target.checked);
+                  }}
+                />
+                <span>{copy.crossAssetToggle}</span>
+              </label>
+              {crossAsset && (
+                <div className="form-grid" style={{ marginTop: 12 }}>
+                  <p className="muted field full" style={{ margin: 0, fontSize: 12.5 }}>
+                    {copy.crossAssetNote}
+                  </p>
+                  <div className="field full">
+                    <label htmlFor="rv-policy">{copy.policyId}</label>
+                    <input
+                      id="rv-policy"
+                      value={potPolicyId}
+                      onChange={(e) => setPotPolicyId(e.target.value)}
+                      placeholder="56-character policy hash…"
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="rv-asset-name">
+                      {rawHexMode ? copy.assetNameHex : copy.assetNameAscii}
+                    </label>
+                    {rawHexMode ? (
+                      <input
+                        id="rv-asset-name"
+                        value={potAssetHexRaw}
+                        onChange={(e) => setPotAssetHexRaw(e.target.value)}
+                        placeholder="745553444d"
+                      />
+                    ) : (
+                      <>
+                        <input
+                          id="rv-asset-name"
+                          value={potAssetLabel}
+                          onChange={(e) => setPotAssetLabel(e.target.value)}
+                          placeholder="tUSDM"
+                        />
+                        <span className="hint mono">{copy.hexPreview(resolvedHex)}</span>
+                      </>
+                    )}
+                    <label className="check-row check-row-sm" htmlFor="rv-raw-hex">
+                      <input
+                        id="rv-raw-hex"
+                        type="checkbox"
+                        checked={rawHexMode}
+                        onChange={(e) => setRawHexMode(e.target.checked)}
+                      />
+                      <span>{copy.useRawHex}</span>
+                    </label>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="rv-slash">{copy.slashAda}</label>
+                    <input
+                      id="rv-slash"
+                      type="number"
+                      min={2}
+                      step="1"
+                      value={slashAda}
+                      onChange={(e) => setSlashAda(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </details>
       </div>
 
       <aside className="card summary-sticky">
@@ -643,7 +705,9 @@ export function CreateCircleForm({
           {!walletConnected
             ? copy.connectToSubmit
             : wrongNetwork
-              ? (lang === "es" ? `Cambiá la wallet a ${network}` : `Switch wallet to ${network}`)
+              ? lang === "es"
+                ? `Cambiá la wallet a ${network}`
+                : `Switch wallet to ${network}`
               : copy.submit}
         </button>
       </aside>

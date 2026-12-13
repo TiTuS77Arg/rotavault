@@ -46,9 +46,14 @@ export function VestingsView({
     : allVestings;
 
   return (
-    <section style={{ marginTop: 20 }}>
+    <section style={{ marginTop: 18 }}>
       <div className="row" style={{ marginBottom: 14 }}>
-        {myCredHash && allVestings.length > 0 ? (
+        <div>
+          <p className="muted-note" style={{ margin: 0 }}>
+            {copy.isolatedNote}
+          </p>
+        </div>
+        {myCredHash && allVestings.length > 0 && (
           <div className="filter-bar">
             <button
               type="button"
@@ -65,12 +70,7 @@ export function VestingsView({
               {copy.allProtocol(allVestings.length)}
             </button>
           </div>
-        ) : (
-          <div />
         )}
-        <span className="muted" style={{ fontSize: 12 }}>
-          {copy.isolatedNote}
-        </span>
       </div>
 
       {visible.length === 0 ? (
@@ -105,9 +105,7 @@ export function VestingsView({
                 className="card"
               >
                 <div className="row">
-                  <span className="mono" style={{ fontSize: 13, fontWeight: 700 }}>
-                    #{v.utxo.input.txHash.slice(0, 10)}
-                  </span>
+                  <strong style={{ fontSize: 15.5 }}>{copy.cardTitle}</strong>
                   <span className="pill pill-active tabular">{copy.vestedPct(pct)}</span>
                 </div>
 
@@ -151,18 +149,17 @@ export function VestingsView({
 
                 <div className="row" style={{ marginTop: "auto" }}>
                   <a
-                    className="mono"
-                    style={{ fontSize: 12 }}
+                    style={{ fontSize: 12.5 }}
                     href={`${explorer}/transaction/${v.utxo.input.txHash}`}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    UTxO {v.utxo.input.txHash.slice(0, 8)}… ↗
+                    {copy.viewReceipt} ↗
                   </a>
                 </div>
 
                 {!myCredHash ? (
-                  <button type="button" className="btn" onClick={onConnectWallet}>
+                  <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
                     {copy.connectToClaim}
                   </button>
                 ) : isMine ? (

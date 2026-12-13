@@ -41,7 +41,7 @@ import {
   type UiProviderSettings,
 } from "./provider";
 
-type Tab = "circles" | "vestings" | "create";
+type Tab = "circles" | "create" | "vestings" | "guide";
 type CircleFilter = "all" | "open" | "active" | "mine" | "settling";
 type TxStage = "building" | "signing" | "confirming";
 type ActiveTx = { label: string; stage: TxStage; txHash?: string };
@@ -696,13 +696,13 @@ export function App() {
       <main className="main-content">
         {showExploreOverview && (
           <>
-            <section className="hero">
+            <section className="hero hero-compact">
               <div>
                 <span className="eyebrow">{t.hero.eyebrow}</span>
                 <h1>{t.hero.title}</h1>
                 <p>{t.hero.subtitle}</p>
               </div>
-              <div className="hero-cta">
+              <div className="hero-cta hero-actions">
                 <button
                   type="button"
                   className="btn btn-primary btn-lg"
@@ -713,44 +713,39 @@ export function App() {
                 >
                   {t.hero.cta}
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => {
+                    selectCircle(null);
+                    setTab("guide");
+                  }}
+                >
+                  {t.hero.howItWorksBtn}
+                </button>
               </div>
             </section>
 
-            <section className="steps-strip" aria-label={t.hero.howItWorksAria}>
-              {t.hero.steps.map((s) => (
-                <div key={s.num} className="step-card">
-                  <span className="step-num" aria-hidden="true">
-                    {s.num}
-                  </span>
-                  <div>
-                    <h2>{s.title}</h2>
-                    <p>{s.body}</p>
-                  </div>
-                </div>
-              ))}
-            </section>
-
-            <section className="stats">
-              <div className="stat">
-                <div className="stat-label">{t.stats.liveCircles}</div>
-                <div className="stat-value tabular">{circles.length}</div>
+            <section className="metrics-strip" aria-label="Live protocol stats">
+              <div className="metric-item">
+                <span className="metric-label">{t.stats.liveCircles}</span>
+                <strong className="metric-val tabular">{circles.length}</strong>
               </div>
-              <div className="stat">
-                <div className="stat-label">{t.stats.adaLocked}</div>
-                <div className="stat-value tabular">
+              <div className="metric-item">
+                <span className="metric-label">{t.stats.adaLocked}</span>
+                <strong className="metric-val tabular">
                   {formatAda(totalTvlLovelace, totalTvlLovelace % 1_000_000n === 0n ? 0 : 2)}
-                </div>
-                <div className="stat-sub">{t.stats.adaLockedSub}</div>
+                </strong>
               </div>
-              <div className="stat">
-                <div className="stat-label">{t.stats.protocolFee}</div>
-                <div className="stat-value tabular">{feePctLabel ? `${feePctLabel}%` : "—"}</div>
-                <div className="stat-sub">{t.stats.protocolFeeSub}</div>
+              <div className="metric-item">
+                <span className="metric-label">{t.stats.protocolFee}</span>
+                <strong className="metric-val tabular">
+                  {feePctLabel ? `${feePctLabel}%` : "—"}
+                </strong>
               </div>
-              <div className="stat">
-                <div className="stat-label">{t.stats.vestings}</div>
-                <div className="stat-value tabular">{allVestings.length}</div>
-                <div className="stat-sub">{t.stats.vestingsSub}</div>
+              <div className="metric-item">
+                <span className="metric-label">{t.stats.vestings}</span>
+                <strong className="metric-val tabular">{allVestings.length}</strong>
               </div>
             </section>
           </>
@@ -774,6 +769,18 @@ export function App() {
             <button
               type="button"
               role="tab"
+              aria-selected={tab === "create"}
+              className={`tab ${tab === "create" ? "active" : ""}`}
+              onClick={() => {
+                selectCircle(null);
+                setTab("create");
+              }}
+            >
+              {t.nav.create}
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={tab === "vestings"}
               className={`tab ${tab === "vestings" ? "active" : ""}`}
               onClick={() => {
@@ -787,14 +794,14 @@ export function App() {
             <button
               type="button"
               role="tab"
-              aria-selected={tab === "create"}
-              className={`tab ${tab === "create" ? "active" : ""}`}
+              aria-selected={tab === "guide"}
+              className={`tab ${tab === "guide" ? "active" : ""}`}
               onClick={() => {
                 selectCircle(null);
-                setTab("create");
+                setTab("guide");
               }}
             >
-              {t.nav.create}
+              {t.nav.guide}
             </button>
           </nav>
           <RelativeSyncTime syncedAt={syncedAt} loading={loading} copy={t.header} />
@@ -888,13 +895,17 @@ export function App() {
                 ))}
               </div>
             )}
-
-            <ExploreExtras
-              explorer={exp}
-              onOpenContracts={() => setContractsModalOpen(true)}
-              copy={t.extras}
-            />
           </>
+        )}
+
+        {tab === "guide" && (
+          <ExploreExtras
+            explorer={exp}
+            onOpenContracts={() => setContractsModalOpen(true)}
+            steps={t.hero.steps}
+            stepsAria={t.hero.howItWorksAria}
+            copy={t.extras}
+          />
         )}
 
         {tab === "circles" && selectedCircle && (

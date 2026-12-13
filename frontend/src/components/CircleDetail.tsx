@@ -163,6 +163,7 @@ export function CircleDetail({
     nextStepTone = "warn";
   }
 
+  const hasAnyDefaults = datum.members.some((m) => m.defaultsCount > 0n);
   const progressPct =
     datum.status.kind === "Recruiting"
       ? Math.round((datum.members.length / Math.max(1, totalRounds)) * 100)
@@ -232,8 +233,183 @@ export function CircleDetail({
         </div>
 
         <div className={`callout callout-${nextStepTone}`}>
-          <span className="callout-eyebrow">{copy.nextStepLabel}</span>
-          <p>{nextStepText}</p>
+          <div className="callout-header">
+            <div>
+              <span className="callout-eyebrow">{copy.nextStepLabel}</span>
+              <p>{nextStepText}</p>
+            </div>
+          </div>
+
+          <div className="toolbar action-bar">
+            {datum.status.kind === "Recruiting" && myIndex === -1 && !joinExpired && (
+              !myCredHash ? (
+                <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
+                  {copy.actions.connectToJoin(fmtBond(cfg.collateralBond))}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || wrongNetwork}
+                  onClick={() =>
+                    onConfirm({
+                      title: copy.confirm.joinTitle(nextTurn),
+                      bullets: copy.confirm.joinBullets(
+                        fmtBond(cfg.collateralBond),
+                        fmtPot(cfg.quota),
+                        totalRounds,
+                        nextTurn,
+                      ),
+                      tone: "primary",
+                      onConfirm: () =>
+                        onAction(copy.actions.join(fmtBond(cfg.collateralBond), nextTurn), (c) =>
+                          c.joinCircle(circle),
+                        ),
+                    })
+                  }
+                >
+                  {wrongNetwork
+                    ? copy.actions.switchNet(network)
+                    : copy.actions.join(fmtBond(cfg.collateralBond), nextTurn)}
+                </button>
+              )
+            )}
+
+            {datum.status.kind === "Recruiting" && myIndex >= 0 && (
+              <button
+                type="button"
+                className="btn"
+                disabled={busy || wrongNetwork}
+                onClick={() =>
+                  onConfirm({
+                    title: copy.confirm.leaveTitle,
+                    bullets: copy.confirm.leaveBullets(fmtBond(cfg.collateralBond)),
+                    tone: "warn",
+                    onConfirm: () =>
+                      onAction(copy.actions.leave, (c) => c.leaveCircle(circle, myIndex)),
+                  })
+                }
+              >
+                {copy.actions.leave}
+              </button>
+            )}
+
+            {datum.status.kind === "Recruiting" &&
+              ((datum.members.length === 0 && isCreator) ||
+                (datum.members.length > 0 && joinExpired)) && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={busy || wrongNetwork}
+                  onClick={() =>
+                    onConfirm({
+                      title: copy.confirm.cancelTitle,
+                      bullets: copy.confirm.cancelBullets(datum.members.length > 0),
+                      tone: "danger",
+                      onConfirm: () =>
+                        onAction(copy.actions.cancel, (c) => c.cancelCircle(circle), {
+                          returnToList: datum.members.length === 0,
+                        }),
+                    })
+                  }
+                >
+                  {copy.actions.cancel}
+                </button>
+              )}
+
+            {datum.status.kind === "Active" &&
+              myIndex >= 0 &&
+              !datum.members[myIndex].paidCurrentRound && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || wrongNetwork}
+                  onClick={() =>
+                    void onAction(
+                      copy.actions.contribute(currentRoundNum, fmtPot(cfg.quota)),
+                      (c) => c.contribute(circle, myIndex),
+                    )
+                  }
+                >
+                  {wrongNetwork
+                    ? copy.actions.switchNet(network)
+                    : copy.actions.contribute(currentRoundNum, fmtPot(cfg.quota))}
+                </button>
+              )}
+
+            {allCovered && (
+              !myCredHash ? (
+                <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
+                  {copy.actions.connectToDisburse(currentRoundNum)}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || wrongNetwork}
+                  onClick={() =>
+                    onConfirm({
+                      title: copy.confirm.disburseTitle(currentRoundNum, currentRoundNum),
+                      bullets: copy.confirm.disburseBullets(
+                        fmtPot(projectedSplit.instant),
+                        projectedSplit.vested > 0n ? fmtPot(projectedSplit.vested) : "",
+                        fmtPot(projectedSplit.fee),
+                        shortHex(currentRecipient, 12, 8),
+                        currentRoundNum,
+                      ),
+                      tone: "primary",
+                      onConfirm: () =>
+                        onAction(copy.actions.disburse(currentRoundNum), (c) =>
+                          c.disburseRound(circle),
+                        ),
+                    })
+                  }
+                >
+                  {copy.actions.disburse(currentRoundNum)}
+                </button>
+              )
+            )}
+
+            {canClaimExit && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || wrongNetwork}
+                onClick={() =>
+                  void onAction(copy.actions.claimExit, (c) => c.claimExit(circle, myIndex))
+                }
+              >
+                {copy.actions.claimExit}
+              </button>
+            )}
+
+            {isTerminal && (
+              !myCredHash ? (
+                <button type="button" className="btn" onClick={onConnectWallet}>
+                  {copy.actions.connectToSettle}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || wrongNetwork}
+                  onClick={() =>
+                    onConfirm({
+                      title: copy.confirm.settleTitle,
+                      bullets: copy.confirm.settleBullets,
+                      tone: "warn",
+                      onConfirm: () =>
+                        onAction(copy.actions.settleAll, (c) => c.settleAllExits(circle), {
+                          returnToList: true,
+                        }),
+                    })
+                  }
+                >
+                  {copy.actions.settleAll}
+                </button>
+              )
+            )}
+          </div>
         </div>
 
         {!isTerminal && (
@@ -298,178 +474,7 @@ export function CircleDetail({
           </div>
         </div>
 
-        <div className="toolbar action-bar">
-          {datum.status.kind === "Recruiting" && myIndex === -1 && !joinExpired && (
-            !myCredHash ? (
-              <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
-                {copy.actions.connectToJoin(fmtBond(cfg.collateralBond))}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy || wrongNetwork}
-                onClick={() =>
-                  onConfirm({
-                    title: copy.confirm.joinTitle(nextTurn),
-                    bullets: copy.confirm.joinBullets(
-                      fmtBond(cfg.collateralBond),
-                      fmtPot(cfg.quota),
-                      totalRounds,
-                      nextTurn,
-                    ),
-                    tone: "primary",
-                    onConfirm: () =>
-                      onAction(copy.actions.join(fmtBond(cfg.collateralBond), nextTurn), (c) =>
-                        c.joinCircle(circle),
-                      ),
-                  })
-                }
-              >
-                {wrongNetwork
-                  ? copy.actions.switchNet(network)
-                  : copy.actions.join(fmtBond(cfg.collateralBond), nextTurn)}
-              </button>
-            )
-          )}
-
-          {datum.status.kind === "Recruiting" && myIndex >= 0 && (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy || wrongNetwork}
-              onClick={() =>
-                onConfirm({
-                  title: copy.confirm.leaveTitle,
-                  bullets: copy.confirm.leaveBullets(fmtBond(cfg.collateralBond)),
-                  tone: "warn",
-                  onConfirm: () =>
-                    onAction(copy.actions.leave, (c) => c.leaveCircle(circle, myIndex)),
-                })
-              }
-            >
-              {copy.actions.leave}
-            </button>
-          )}
-
-          {datum.status.kind === "Recruiting" &&
-            ((datum.members.length === 0 && isCreator) ||
-              (datum.members.length > 0 && joinExpired)) && (
-              <button
-                type="button"
-                className="btn btn-danger"
-                disabled={busy || wrongNetwork}
-                onClick={() =>
-                  onConfirm({
-                    title: copy.confirm.cancelTitle,
-                    bullets: copy.confirm.cancelBullets(datum.members.length > 0),
-                    tone: "danger",
-                    onConfirm: () =>
-                      onAction(copy.actions.cancel, (c) => c.cancelCircle(circle), {
-                        returnToList: datum.members.length === 0,
-                      }),
-                  })
-                }
-              >
-                {copy.actions.cancel}
-              </button>
-            )}
-
-          {datum.status.kind === "Active" &&
-            myIndex >= 0 &&
-            !datum.members[myIndex].paidCurrentRound && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy || wrongNetwork}
-                onClick={() =>
-                  void onAction(
-                    copy.actions.contribute(currentRoundNum, fmtPot(cfg.quota)),
-                    (c) => c.contribute(circle, myIndex),
-                  )
-                }
-              >
-                {wrongNetwork
-                  ? copy.actions.switchNet(network)
-                  : copy.actions.contribute(currentRoundNum, fmtPot(cfg.quota))}
-              </button>
-            )}
-
-          {allCovered && (
-            !myCredHash ? (
-              <button type="button" className="btn btn-primary" onClick={onConnectWallet}>
-                {copy.actions.connectToDisburse(currentRoundNum)}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={busy || wrongNetwork}
-                onClick={() =>
-                  onConfirm({
-                    title: copy.confirm.disburseTitle(currentRoundNum, currentRoundNum),
-                    bullets: copy.confirm.disburseBullets(
-                      fmtPot(projectedSplit.instant),
-                      projectedSplit.vested > 0n ? fmtPot(projectedSplit.vested) : "",
-                      fmtPot(projectedSplit.fee),
-                      shortHex(currentRecipient, 12, 8),
-                      currentRoundNum,
-                    ),
-                    tone: "primary",
-                    onConfirm: () =>
-                      onAction(copy.actions.disburse(currentRoundNum), (c) =>
-                        c.disburseRound(circle),
-                      ),
-                  })
-                }
-              >
-                {copy.actions.disburse(currentRoundNum)}
-              </button>
-            )
-          )}
-
-          {canClaimExit && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || wrongNetwork}
-              onClick={() =>
-                void onAction(copy.actions.claimExit, (c) => c.claimExit(circle, myIndex))
-              }
-            >
-              {copy.actions.claimExit}
-            </button>
-          )}
-
-          {isTerminal && (
-            !myCredHash ? (
-              <button type="button" className="btn" onClick={onConnectWallet}>
-                {copy.actions.connectToSettle}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn"
-                disabled={busy || wrongNetwork}
-                onClick={() =>
-                  onConfirm({
-                    title: copy.confirm.settleTitle,
-                    bullets: copy.confirm.settleBullets,
-                    tone: "warn",
-                    onConfirm: () =>
-                      onAction(copy.actions.settleAll, (c) => c.settleAllExits(circle), {
-                        returnToList: true,
-                      }),
-                  })
-                }
-              >
-                {copy.actions.settleAll}
-              </button>
-            )
-          )}
-        </div>
-
-        <details className="rules-box" open={datum.status.kind === "Recruiting"}>
+        <details className="rules-box">
           <summary>{copy.rulesTitle}</summary>
           <div className="rules-grid">
             <div>
@@ -533,7 +538,7 @@ export function CircleDetail({
                   <th>{copy.cols.member}</th>
                   <th>{copy.cols.bondLeft}</th>
                   <th>{copy.cols.roundStatus}</th>
-                  <th>{copy.cols.defaults}</th>
+                  {hasAnyDefaults && <th>{copy.cols.defaults}</th>}
                   <th>{copy.cols.action}</th>
                 </tr>
               </thead>
@@ -577,7 +582,9 @@ export function CircleDetail({
                           <span className="muted">—</span>
                         )}
                       </td>
-                      <td className="mono tabular">{m.defaultsCount.toString()}</td>
+                      {hasAnyDefaults && (
+                        <td className="mono tabular">{m.defaultsCount.toString()}</td>
+                      )}
                       <td>
                         {canSlash && (
                           <button
@@ -630,7 +637,7 @@ export function CircleDetail({
                     return (
                       <tr key={`open-${seatNum}`} className="row-open-seat">
                         <td className="mono tabular">#{seatNum}</td>
-                        <td colSpan={5}>
+                        <td colSpan={hasAnyDefaults ? 5 : 4}>
                           <span className="muted">{copy.openSeat}</span>
                           {highlightNext && (
                             <span className="pill pill-recruiting" style={{ marginLeft: 10 }}>

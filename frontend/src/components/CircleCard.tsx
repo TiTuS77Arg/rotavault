@@ -5,6 +5,7 @@ import {
   circleDisplayTitle,
   circleModeInfo,
   formatAsset,
+  formatDuration,
   isTerminalStatus,
   safePaymentCredHash,
   statusLabel,
@@ -27,7 +28,6 @@ export function CircleCard({
   const { datum } = circle;
   const cfg = datum.config;
   const total = Number(cfg.targetMembers);
-  const fullPot = cfg.quota * cfg.targetMembers;
   const statusKey = datum.status.kind.toLowerCase();
   const mode = circleModeInfo(cfg);
 
@@ -49,6 +49,21 @@ export function CircleCard({
         ? Math.round((paidCount / Math.max(1, total)) * 100)
         : 100;
 
+  const roundLen = formatDuration(cfg.roundDurationMs, lang);
+  const subtitle = copy.cardSubtitle(
+    roundLen,
+    mode.isFull
+      ? copy.modeFull(mode.multiplier.toString())
+      : copy.modeCommunity(mode.multiplier.toString()),
+  );
+
+  const ctaLabel =
+    datum.status.kind === "Recruiting" && myIndex === -1
+      ? copy.ctaViewJoin
+      : mustPay
+        ? copy.ctaPayNow
+        : copy.ctaOpen;
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -67,7 +82,7 @@ export function CircleCard({
       <div className="row" style={{ alignItems: "flex-start" }}>
         <div style={{ minWidth: 0 }}>
           <h3 className="card-title">{circleDisplayTitle(circle, lang)}</h3>
-          <div className="card-id mono">#{datum.circleId.slice(0, 12)}</div>
+          <div className="card-sub">{subtitle}</div>
         </div>
         <span className={`pill pill-${statusKey}`}>{statusLabel(datum.status.kind, lang)}</span>
       </div>
@@ -87,17 +102,11 @@ export function CircleCard({
         </div>
       )}
 
-      <div className="kv-grid">
-        <div>
-          <div className="kv-label">{copy.totalPot}</div>
-          <div className="kv-val tabular">
-            {formatAsset(fullPot, cfg.potAsset.policyId, cfg.potAsset.assetNameHex)}
-          </div>
-        </div>
+      <div className="kv-grid-3">
         <div>
           <div className="kv-label">{copy.quota}</div>
           <div className="kv-val tabular">
-            {formatAsset(cfg.quota, cfg.potAsset.policyId, cfg.potAsset.assetNameHex)}
+            {formatAsset(cfg.quota, cfg.potAsset.policyId, cfg.potAsset.assetNameHex, 0)}
           </div>
         </div>
         <div>
@@ -107,6 +116,7 @@ export function CircleCard({
               cfg.collateralBond,
               cfg.collateralAsset.policyId,
               cfg.collateralAsset.assetNameHex,
+              0,
             )}
           </div>
         </div>
@@ -158,16 +168,14 @@ export function CircleCard({
         </div>
       )}
 
-      <div className="tag-row card-foot">
-        <span className="pill pill-subtle">
-          {mode.isFull
-            ? copy.modeFull(mode.multiplier.toString())
-            : copy.modeCommunity(mode.multiplier.toString())}
-        </span>
-        <span className="pill pill-subtle">
-          {cfg.vestingBps > 0n ? copy.vested(Number(cfg.vestingBps) / 100) : copy.instant}
-        </span>
-        {!isAda(cfg.potAsset) && <span className="pill pill-subtle">{copy.crossAsset}</span>}
+      <div className="row card-foot">
+        <div className="tag-row">
+          <span className="pill pill-subtle">
+            {cfg.vestingBps > 0n ? copy.vested(Number(cfg.vestingBps) / 100) : copy.instant}
+          </span>
+          {!isAda(cfg.potAsset) && <span className="pill pill-subtle">{copy.crossAsset}</span>}
+        </div>
+        <span className="card-cta">{ctaLabel}</span>
       </div>
     </article>
   );

@@ -117,10 +117,14 @@ const SIM_DATA: Record<
 export function ExploreExtras({
   explorer,
   onOpenContracts,
+  steps,
+  stepsAria,
   copy,
 }: {
   explorer: string;
   onOpenContracts: () => void;
+  steps: { num: string; title: string; body: string }[];
+  stepsAria: string;
   copy: Copy["extras"];
 }) {
   const [scenario, setScenario] = useState<SimScenario>("normal");
@@ -129,6 +133,20 @@ export function ExploreExtras({
 
   return (
     <div className="extras-stack">
+      <section className="steps-strip" aria-label={stepsAria}>
+        {steps.map((s) => (
+          <div key={s.num} className="step-card">
+            <span className="step-num" aria-hidden="true">
+              {s.num}
+            </span>
+            <div>
+              <h2>{s.title}</h2>
+              <p>{s.body}</p>
+            </div>
+          </div>
+        ))}
+      </section>
+
       {/* Interactive Round Settlement Simulator */}
       <section className="card extras-card" aria-labelledby="sim-heading">
         <div className="row">
@@ -235,6 +253,26 @@ export function ExploreExtras({
         <div className="field-hint">{copy.sim.footnote}</div>
       </section>
 
+      {/* Security & Tough Questions FAQ */}
+      <section className="card extras-card" aria-labelledby="faq-heading">
+        <div>
+          <span className="eyebrow">{copy.faq.eyebrow}</span>
+          <h2 id="faq-heading" className="extras-title">
+            {copy.faq.title}
+          </h2>
+          <p className="muted-note">{copy.faq.subtitle}</p>
+        </div>
+
+        <div className="faq-list">
+          {copy.faq.items.map((item) => (
+            <details key={item.q} className="faq-item">
+              <summary>{item.q}</summary>
+              <p>{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
       {/* Live Preprod Verification & Refused Attacks */}
       <section className="card extras-card" aria-labelledby="proofs-heading">
         <div className="row">
@@ -306,26 +344,6 @@ export function ExploreExtras({
               ))}
             </ul>
           </div>
-        </div>
-      </section>
-
-      {/* Security & Tough Questions FAQ */}
-      <section className="card extras-card" aria-labelledby="faq-heading">
-        <div>
-          <span className="eyebrow">{copy.faq.eyebrow}</span>
-          <h2 id="faq-heading" className="extras-title">
-            {copy.faq.title}
-          </h2>
-          <p className="muted-note">{copy.faq.subtitle}</p>
-        </div>
-
-        <div className="faq-list">
-          {copy.faq.items.map((item) => (
-            <details key={item.q} className="faq-item">
-              <summary>{item.q}</summary>
-              <p>{item.a}</p>
-            </details>
-          ))}
         </div>
       </section>
     </div>

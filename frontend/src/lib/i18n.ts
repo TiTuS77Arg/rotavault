@@ -23,9 +23,10 @@ export function saveLang(lang: Lang): void {
 const en = {
   brandSubtitle: "Rotating Savings Circles",
   nav: {
-    explore: "Explore Circles",
-    vestings: "Scheduled Payouts",
+    explore: "Circles",
+    vestings: "My Payouts",
     create: "Create Circle",
+    guide: "How it Works",
   },
   header: {
     networkTitle: (net: string, kind: string) =>
@@ -43,6 +44,7 @@ const en = {
     subtitle:
       "Pool fixed contributions with 2–12 members on Cardano. Refundable security bonds protect every round automatically—no organizer ever holds your funds.",
     cta: "+ Start a Circle",
+    howItWorksBtn: "How it works →",
     howItWorksAria: "How RotaVault works",
     steps: [
       {
@@ -129,11 +131,15 @@ const en = {
     seatsProgress: (cur: number, max: number) => `${cur} of ${max} seats filled`,
     roundProgress: (r: number, total: number, paid: number) =>
       `Round ${r} of ${total} · ${paid}/${total} paid`,
-    modeCommunity: (m: string) => `Community · ${m}× bond`,
-    modeFull: (m: string) => `Full trustless · ${m}× bond`,
-    vested: (pct: number) => `${pct}% vested`,
+    modeCommunity: (m: string) => `Friends · ${m}× deposit`,
+    modeFull: (m: string) => `Full protection · ${m}× deposit`,
+    cardSubtitle: (roundLen: string, modeText: string) => `Every ${roundLen} · ${modeText}`,
+    ctaViewJoin: "View & Join →",
+    ctaPayNow: "Pay Now →",
+    ctaOpen: "View details →",
+    vested: (pct: number) => `${pct}% gradual release`,
     instant: "Instant payout",
-    crossAsset: "Cross-asset",
+    crossAsset: "Custom token",
     tagJoined: "Joined",
     tagCreator: "Creator",
     tagPayNow: (r: number) => `Pay Round ${r}`,
@@ -308,7 +314,17 @@ const en = {
     bondMult: "Security deposit (missed rounds covered)",
     bondMultFull: "Security deposit (full coverage)",
     bondMultFullVal: (m: number) => `${m}× (covers all remaining turns)`,
-    roundDuration: "Round duration",
+    roundDuration: "How often is each round?",
+    freqPresets: {
+      "10m": "10 min",
+      "1d": "Daily",
+      "7d": "Weekly",
+      "30d": "Monthly",
+    },
+    advancedTitle: "Advanced options (gradual release, join window, custom token)",
+    instantPayoutShort: "Instant payout",
+    customTokenShort: "Custom token",
+    joinWindowShort: "Join:",
     joinWindow: "Join window",
     units: { min: "minutes", hours: "hours", days: "days" },
     vestingToggle: "Gradual payout release (linear vesting)",
@@ -356,24 +372,26 @@ const en = {
     },
   },
   vestings: {
+    cardTitle: "Scheduled Payout",
+    viewReceipt: "View receipt on Cardanoscan",
     mineOnly: (n: number) => `My payouts (${n})`,
-    allProtocol: (n: number) => `All RotaVault payouts (${n})`,
+    allProtocol: (n: number) => `All payouts (${n})`,
     emptyWallet:
-      "You have no scheduled vesting payouts right now. When you win a round in a circle with vesting enabled, your stream appears here.",
+      "You have no scheduled payouts right now. When you win a round with gradual release enabled, it will appear here.",
     emptyNoWallet:
-      "Connect your preprod CIP-30 wallet to check and claim your scheduled payout releases.",
+      "Connect your wallet to see and claim your scheduled payouts.",
     vestedPct: (pct: number) => `${pct}% unlocked`,
-    total: "Total Locked",
-    vestedNow: "Available Now",
-    remaining: "Still Locked",
+    total: "Total Amount",
+    vestedNow: "Ready to Claim",
+    remaining: "Still Unlocking",
     unlocksIn: "Fully Unlocks",
     unlocked: "Unlocked",
     claimFull: "Claim Full Amount",
-    claimPartial: "Claim Available Portion",
+    claimPartial: "Claim Ready Portion",
     connectToClaim: "Connect Wallet to Claim",
     otherBeneficiary: "Belongs to another member's wallet",
     isolatedNote:
-      "Protected by a dedicated ContractsLibrary v0.2.0 linear vesting address scoped exclusively to this RotaVault deployment.",
+      "Payouts with gradual release unlock smoothly over time. Claim whatever is ready anytime.",
   },
   modals: {
     close: "Close dialog",
@@ -556,9 +574,10 @@ const en = {
 const es: typeof en = {
   brandSubtitle: "Rondas de ahorro en cadena",
   nav: {
-    explore: "Explorar círculos",
-    vestings: "Pagos programados",
+    explore: "Círculos",
+    vestings: "Mis pagos",
     create: "Crear círculo",
+    guide: "Cómo funciona",
   },
   header: {
     networkTitle: (net, kind) =>
@@ -577,6 +596,7 @@ const es: typeof en = {
     subtitle:
       "Armá una ronda (tanda, vaquita o pasanaku) de 2 a 12 personas en Cardano. Garantías reembolsables protegen cada cuota de forma automática: nadie custodia tu dinero.",
     cta: "+ Crear un círculo",
+    howItWorksBtn: "Cómo funciona →",
     howItWorksAria: "Cómo funciona RotaVault",
     steps: [
       {
@@ -663,11 +683,15 @@ const es: typeof en = {
     seatsProgress: (cur, max) => `${cur} de ${max} lugares ocupados`,
     roundProgress: (r, total, paid) =>
       `Ronda ${r} de ${total} · ${paid}/${total} pagos`,
-    modeCommunity: (m) => `Comunitario · garantía ${m}×`,
+    modeCommunity: (m) => `Amigos · garantía ${m}×`,
     modeFull: (m) => `Cobertura total · ${m}×`,
-    vested: (pct) => `${pct}% en tramos`,
-    instant: "Pago instantáneo",
-    crossAsset: "Multi-activo",
+    cardSubtitle: (roundLen, modeText) => `Cada ${roundLen} · ${modeText}`,
+    ctaViewJoin: "Ver y sumarme →",
+    ctaPayNow: "Pagar ahora →",
+    ctaOpen: "Ver detalle →",
+    vested: (pct) => `${pct}% en cuotas`,
+    instant: "Pago al instante",
+    crossAsset: "Token propio",
     tagJoined: "Participás",
     tagCreator: "Creador",
     tagPayNow: (r) => `Pagar ronda ${r}`,
@@ -842,7 +866,17 @@ const es: typeof en = {
     bondMult: "Garantía (cuotas de mora cubiertas)",
     bondMultFull: "Garantía (cobertura total)",
     bondMultFullVal: (m) => `${m}× (cubre todos los turnos restantes)`,
-    roundDuration: "Duración de cada ronda",
+    roundDuration: "¿Cada cuánto se paga la ronda?",
+    freqPresets: {
+      "10m": "10 min",
+      "1d": "Diaria",
+      "7d": "Semanal",
+      "30d": "Mensual",
+    },
+    advancedTitle: "Opciones avanzadas (pago en tramos, inscripción, token propio)",
+    instantPayoutShort: "Pago al instante",
+    customTokenShort: "Token propio",
+    joinWindowShort: "Inscripción:",
     joinWindow: "Ventana de inscripción",
     units: { min: "minutos", hours: "horas", days: "días" },
     vestingToggle: "Liberación gradual del premio (vesting lineal)",
@@ -890,24 +924,26 @@ const es: typeof en = {
     },
   },
   vestings: {
+    cardTitle: "Pago programado",
+    viewReceipt: "Ver comprobante en Cardanoscan",
     mineOnly: (n) => `Mis pagos (${n})`,
-    allProtocol: (n) => `Todos en RotaVault (${n})`,
+    allProtocol: (n) => `Todos (${n})`,
     emptyWallet:
-      "No tenés pagos programados pendientes. Cuando cobres una ronda de un círculo con vesting activo, aparecerán acá.",
+      "No tenés pagos programados pendientes. Cuando ganes una ronda con liberación gradual, aparecerá acá.",
     emptyNoWallet:
-      "Conectá tu wallet CIP-30 en preprod para revisar y retirar tus pagos programados.",
+      "Conectá tu wallet para revisar y retirar tus pagos programados.",
     vestedPct: (pct) => `${pct}% liberado`,
-    total: "Total bloqueado",
-    vestedNow: "Disponible ahora",
-    remaining: "Aún bloqueado",
-    unlocksIn: "Desbloqueo total",
+    total: "Monto total",
+    vestedNow: "Listo para retirar",
+    remaining: "Falta liberar",
+    unlocksIn: "Se completa en",
     unlocked: "Liberado",
-    claimFull: "Retirar monto completo",
-    claimPartial: "Retirar disponible",
+    claimFull: "Retirar todo",
+    claimPartial: "Retirar lo disponible",
     connectToClaim: "Conectar wallet para retirar",
     otherBeneficiary: "Pertenece a la wallet de otro miembro",
     isolatedNote:
-      "Protegido por una dirección dedicada de linear_vesting (ContractsLibrary v0.2.0) parametrizada exclusivamente para este despliegue de RotaVault.",
+      "Los premios con liberación gradual se desbloquean de a poco. Podés retirar lo disponible en cualquier momento.",
   },
   modals: {
     close: "Cerrar ventana",
